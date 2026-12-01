@@ -41,6 +41,7 @@ import org.eclipse.kapua.client.security.context.SessionContext;
 import org.eclipse.kapua.client.security.context.Utils;
 import org.eclipse.kapua.commons.core.ServiceModuleBundle;
 import org.eclipse.kapua.commons.util.KapuaDateUtils;
+import org.eclipse.kapua.commons.util.ThrowingRunnable;
 import org.eclipse.kapua.event.ServiceEvent;
 import org.eclipse.kapua.locator.KapuaLocator;
 import org.eclipse.kapua.model.id.KapuaId;
@@ -99,6 +100,7 @@ public class ServerPlugin implements ActiveMQServerPlugin {
     protected AcceptorHandler acceptorHandler;
     protected String version;
     protected ServerContext serverContext;
+    protected ServiceModuleBundle app;
 
     protected DeviceConnectionEventListenerService deviceConnectionEventListenerService;
 
@@ -130,7 +132,7 @@ public class ServerPlugin implements ActiveMQServerPlugin {
             deviceConnectionEventListenerService.addReceiver(serviceEvent -> processDeviceConnectionEvent(serviceEvent));
 
             // Setup service events
-            ServiceModuleBundle app = KapuaLocator.getInstance().getComponent(ServiceModuleBundle.class);
+            app = KapuaLocator.getInstance().getComponent(ServiceModuleBundle.class);
             app.startup();
         } catch (Exception e) {
             logger.error("Error while initializing {} plugin: {}", this.getClass().getName(), e.getMessage(), e);
@@ -143,11 +145,8 @@ public class ServerPlugin implements ActiveMQServerPlugin {
     public void unregistered(ActiveMQServer server) {
         logger.info("Unregistering plugin {}...", this.getClass().getName());
         ActiveMQServerPlugin.super.unregistered(server);
-        try {
-            serverContext.shutdown(server);
-        } catch (Exception e) {
-            logger.error("Error while stopping {} plugin: {}", this.getClass().getName(), e.getMessage(), e);
-        }
+        exec("Cannot stop ServiceModuleBundles", app, () -> app.shutdown());
+        exec("Cannot shutdown serverContext", serverContext, () -> serverContext.shutdown(server));
         logger.info("Unregistering plugin {}... DONE", this.getClass().getName());
     }
 
@@ -438,6 +437,20 @@ public class ServerPlugin implements ActiveMQServerPlugin {
                             logger, loginMetric, connectionId, pluginUtility.isInternal(connection), reason, null);
                     return (Void) null;
                 });
+        }
+    }
+
+    private void exec(String message, Object instance, ThrowingRunnable operation) {
+        try {
+            if (instance != null) {
+                operation.run();
+            }
+            else {
+                logger.info("{}. Instance null", message);
+            }
+        } catch (Exception e) {
+            logger.error("{}: {}", message, e.getMessage());
+            logger.debug("", e);
         }
     }
 
