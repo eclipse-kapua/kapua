@@ -25,7 +25,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.inject.Inject;
-import java.text.MessageFormat;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -106,7 +105,7 @@ public class MetricsServiceImpl implements MetricsService {
     public void registerGauge(Gauge<?> gauge, String module, String component, String... names) {
         String name = getMetricName(module, component, names);
         if (metricRegistry.getGauges().get(name) != null) {
-            logger.warn(MessageFormat.format("A metric with the name {0} is already defined!", name));
+            logger.warn("A metric with the name {} is already defined!", name);
         } else {
             metricRegistry.register(name, gauge);
         }

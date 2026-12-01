@@ -56,7 +56,7 @@ public interface MetricsService extends KapuaService {
     public Timer getTimer(String module, String component, String... names);
 
     /**
-     * Register a Gauge for the specified name. If the Gauge exists the method log a warning and does nothing.
+     * Register a Gauge for the specified name. If the Gauge exists the method logs a warning and does nothing.
      * The metric will be connected to the first variable bound to.
      *
      * @param module
