@@ -49,7 +49,7 @@
 
         <!-- Dependencies versions -->
         <camel.version>3.22.2</camel.version>
-        <spring.version>5.3.39</spring.version>
+        <spring.version>7.0.9</spring.version>
         <spring-security.version>5.8.16</spring-security.version>
         <spring-boot.version>2.7.18</spring-boot.version>
 
