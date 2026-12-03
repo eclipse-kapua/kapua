@@ -169,7 +169,7 @@
 
         <buildnumber-maven-plugin.version>3.0.0</buildnumber-maven-plugin.version>
         <central-publishing-maven-plugin.version>0.10.0</central-publishing-maven-plugin.version>
-        <checkstyle.version>7.6.1</checkstyle.version>
+        <checkstyle.version>8.29</checkstyle.version>
         <dependency-check-maven.version>7.4.4</dependency-check-maven.version>
         <docker-maven-plugin.version>0.48.1</docker-maven-plugin.version>
         <eclipse-lifecycle-mapping.version>1.0.0</eclipse-lifecycle-mapping.version>
