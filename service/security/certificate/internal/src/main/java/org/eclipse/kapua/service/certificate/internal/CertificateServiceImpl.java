@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2017, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -61,9 +61,9 @@ public class CertificateServiceImpl implements CertificateService {
     private final PermissionFactory permissionFactory;
     private final CertificateFactory certificateFactory;
     private final KapuaCertificateSetting kapuaCertificateSetting;
+    private final KapuaTocd emptyTocd;
     private String certificate;
     private String privateKey;
-    private KapuaTocd emptyTocd;
 
     @Inject
     public CertificateServiceImpl(
@@ -82,8 +82,9 @@ public class CertificateServiceImpl implements CertificateService {
             String certificatePath = kapuaCertificateSetting.getString(KapuaCertificateSettingKeys.CERTIFICATE_JWT_CERTIFICATE);
 
             if (Strings.isNullOrEmpty(privateKeyPath) && Strings.isNullOrEmpty(certificatePath)) {
-                LOG.error("No private key and certificate path specified.\nPlease set authentication.session.jwt.private.key and authentication.session.jwt.certificate system properties.");
-                throw new KapuaCertificateException(KapuaCertificateErrorCodes.CERTIFICATE_ERROR);
+                LOG.error("No private key and certificate path specified");
+                LOG.error("Please set authentication.session.jwt.private.key and authentication.session.jwt.certificate system properties.");
+                throw new KapuaCertificateException(KapuaCertificateErrorCodes.CERTIFICATE_ERROR, "No private key and certificate path specified");
             } else {
                 certificate = CertificateUtils.readCertificateAsString(KapuaFileUtils.getAsFile(certificatePath));
                 privateKey = CertificateUtils.readPrivateKeyAsString(KapuaFileUtils.getAsFile(privateKeyPath));
@@ -94,12 +95,22 @@ public class CertificateServiceImpl implements CertificateService {
     }
 
     @Override
-    public Certificate create(CertificateCreator creator) throws KapuaException {
+    public Certificate create(CertificateCreator creator) {
         throw new UnsupportedOperationException();
     }
 
     @Override
-    public Certificate find(KapuaId scopeId, KapuaId entityId) throws KapuaException {
+    public Certificate find(KapuaId scopeId, KapuaId entityId) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Certificate findByName(String name) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public List<Certificate> findAncestorsCertificates(KapuaId scopeId, CertificateUsage usage) {
         throw new UnsupportedOperationException();
     }
 
@@ -137,42 +148,37 @@ public class CertificateServiceImpl implements CertificateService {
     }
 
     @Override
-    public void delete(KapuaId scopeId, KapuaId entityId) throws KapuaException {
+    public Certificate update(Certificate entity) {
         throw new UnsupportedOperationException();
     }
 
     @Override
-    public Certificate findByName(String name) throws KapuaException {
+    public void delete(KapuaId scopeId, KapuaId entityId) {
         throw new UnsupportedOperationException();
     }
 
     @Override
-    public Certificate update(Certificate entity) throws KapuaException {
+    public Certificate generate(CertificateGenerator generator) {
         throw new UnsupportedOperationException();
     }
 
     @Override
-    public Certificate generate(CertificateGenerator generator) throws KapuaException {
+    public byte[] sign(KapuaId scopeId, KapuaId certificateId, CertificateUsage intendedCertificateUsage, byte[] contentToSign) {
         throw new UnsupportedOperationException();
     }
 
     @Override
-    public List<Certificate> findAncestorsCertificates(KapuaId scopeId, CertificateUsage usage) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public KapuaTocd getConfigMetadata(KapuaId scopeId) throws KapuaException {
+    public KapuaTocd getConfigMetadata(KapuaId scopeId) {
         return emptyTocd;
     }
 
     @Override
-    public Map<String, Object> getConfigValues(KapuaId scopeId) throws KapuaException {
+    public Map<String, Object> getConfigValues(KapuaId scopeId) {
         return Collections.emptyMap();
     }
 
     @Override
-    public void setConfigValues(KapuaId scopeId, KapuaId parentId, Map<String, Object> values) throws KapuaException {
+    public void setConfigValues(KapuaId scopeId, KapuaId parentId, Map<String, Object> values) {
         throw new UnsupportedOperationException();
     }
 
