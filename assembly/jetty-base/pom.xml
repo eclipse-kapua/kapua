@@ -12,7 +12,8 @@
         Red Hat Inc - initial API and implementation
         Eurotech
  -->
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
@@ -22,12 +23,27 @@
         <version>2.1.0-SNAPSHOT</version>
     </parent>
 
-    <packaging>pom</packaging>
     <artifactId>kapua-assembly-jetty-base</artifactId>
+    <name>${project.artifactId}</name>
+    <packaging>pom</packaging>
 
     <properties>
-        <jetty.url>https://repo1.maven.org/maven2/org/eclipse/jetty/jetty-distribution/${jetty.version}/jetty-distribution-${jetty.version}.tar.gz</jetty.url>
+        <docker.image.name>jetty-base</docker.image.name>
+
+        <jetty.url>https://repo1.maven.org/maven2/org/eclipse/jetty/jetty-home/${jetty12.version}/jetty-home-${jetty12.version}.tar.gz</jetty.url>
     </properties>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <configuration>
+                    <excludeArtifacts>${project.artifactId}</excludeArtifacts>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 
     <profiles>
         <profile>
@@ -46,15 +62,12 @@
                         <configuration>
                             <images>
                                 <image>
-                                    <name>${docker.account}/jetty-base</name>
                                     <build>
                                         <assembly>
                                             <descriptor>${project.basedir}/descriptors/jetty-base.xml</descriptor>
                                             <mode>tgz</mode>
                                             <tarLongFileMode>posix</tarLongFileMode>
                                         </assembly>
-                                        <dockerFile>${project.basedir}/docker/Dockerfile</dockerFile>
-                                        <filter>@</filter>
                                     </build>
                                 </image>
                             </images>

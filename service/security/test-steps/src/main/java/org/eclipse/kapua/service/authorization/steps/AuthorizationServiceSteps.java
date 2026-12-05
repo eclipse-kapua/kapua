@@ -37,6 +37,7 @@ import org.eclipse.kapua.qa.common.cucumber.CucRole;
 import org.eclipse.kapua.qa.common.cucumber.CucRolePermission;
 import org.eclipse.kapua.qa.common.cucumber.CucUser;
 import org.eclipse.kapua.service.account.Account;
+import org.eclipse.kapua.service.authorization.AuthorizationService;
 import org.eclipse.kapua.service.authorization.access.AccessInfo;
 import org.eclipse.kapua.service.authorization.access.AccessInfoAttributes;
 import org.eclipse.kapua.service.authorization.access.AccessInfoCreator;
@@ -83,6 +84,7 @@ import org.eclipse.kapua.service.authorization.role.RolePermissionQuery;
 import org.eclipse.kapua.service.authorization.role.RolePermissionService;
 import org.eclipse.kapua.service.authorization.role.RoleQuery;
 import org.eclipse.kapua.service.authorization.role.RoleService;
+import org.eclipse.kapua.service.authorization.shiro.claims.ClaimsFetcher;
 import org.eclipse.kapua.service.device.registry.Device;
 import org.eclipse.kapua.service.user.User;
 import org.eclipse.kapua.service.user.UserService;
@@ -95,6 +97,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 // Implementation of Gherkin steps used to test miscellaneous Shiro
 // authorization functionality.
@@ -136,6 +139,8 @@ public class AuthorizationServiceSteps extends TestBase {
 
     private static final TestDomain TEST_DOMAIN = new TestDomain();
 
+    KapuaLocator locator = KapuaLocator.getInstance();
+
     // Various Authorization service references
     private PermissionFactory permissionFactory;
     private AccessInfoService accessInfoService;
@@ -153,6 +158,7 @@ public class AuthorizationServiceSteps extends TestBase {
     private RolePermissionService rolePermissionService;
     private RolePermissionFactory rolePermissionFactory;
     private UserService userService;
+    private AuthorizationService authorizationService;
 
     @Inject
     public AuthorizationServiceSteps(StepData stepData) {
@@ -161,7 +167,6 @@ public class AuthorizationServiceSteps extends TestBase {
 
     @After(value = "@setup")
     public void setServices() {
-        KapuaLocator locator = KapuaLocator.getInstance();
         accessInfoService = locator.getService(AccessInfoService.class);
         accessInfoFactory = locator.getFactory(AccessInfoFactory.class);
         accessPermissionService = locator.getService(AccessPermissionService.class);
@@ -178,6 +183,7 @@ public class AuthorizationServiceSteps extends TestBase {
         rolePermissionFactory = locator.getFactory(RolePermissionFactory.class);
         permissionFactory = locator.getFactory(PermissionFactory.class);
         userService = locator.getService(UserService.class);
+        authorizationService = locator.getService(AuthorizationService.class);
     }
 
     @Before
@@ -835,6 +841,7 @@ public class AuthorizationServiceSteps extends TestBase {
         for (CucGroup tmpGrp : groups) {
             tmpGrp.doParse();
             groupCreator = groupFactory.newCreator(tmpGrp.getScopeId(), tmpGrp.getName());
+            groupCreator.setDomain("device");
             try {
                 group = groupService.create(groupCreator);
                 stepData.put(GROUP_CREATOR, groupCreator);
@@ -979,6 +986,7 @@ public class AuthorizationServiceSteps extends TestBase {
         Assert.assertNotNull(groupCreator);
         Assert.assertEquals(groupCreator.getScopeId(), group.getScopeId());
         Assert.assertEquals(groupCreator.getName(), group.getName());
+        Assert.assertEquals(groupCreator.getDomain(), group.getDomain());
         Assert.assertNotNull(group.getCreatedBy());
         Assert.assertNotNull(group.getCreatedOn());
         Assert.assertNotNull(group.getModifiedBy());
@@ -993,6 +1001,7 @@ public class AuthorizationServiceSteps extends TestBase {
         Assert.assertNotNull(groupSecond.getId());
         Assert.assertEquals(group.getScopeId(), groupSecond.getScopeId());
         Assert.assertEquals(group.getName(), groupSecond.getName());
+        Assert.assertEquals(group.getDomain(), group.getDomain());
         Assert.assertEquals(group.getCreatedBy(), groupSecond.getCreatedBy());
         Assert.assertEquals(group.getCreatedOn(), groupSecond.getCreatedOn());
         Assert.assertEquals(group.getModifiedBy(), groupSecond.getModifiedBy());
@@ -1007,6 +1016,7 @@ public class AuthorizationServiceSteps extends TestBase {
         Assert.assertNotNull(groupSecond.getId());
         Assert.assertEquals(group.getScopeId(), groupSecond.getScopeId());
         Assert.assertEquals(group.getName(), groupSecond.getName());
+        Assert.assertEquals(group.getDomain(), groupSecond.getDomain());
         Assert.assertEquals(group.getCreatedBy(), groupSecond.getCreatedBy());
         Assert.assertEquals(group.getCreatedOn(), groupSecond.getCreatedOn());
         Assert.assertEquals(group.getModifiedBy(), groupSecond.getModifiedBy());
@@ -1015,37 +1025,58 @@ public class AuthorizationServiceSteps extends TestBase {
 
     @Given("The permission(s) {string}")
     public void createPermissionsForDomain(String permList) {
+        createPermissionsForDomain(permList, false);
+    }
+
+    @Given("The permission(s) {string}, restricted to the last created group")
+    public void createPermissionsForDomainInGroup(String permList) {
+        createPermissionsForDomain(permList, true);
+    }
+
+    private void createPermissionsForDomain(String permissionListString, boolean restrictToLastCreatedGroup) {
         // Split the parameter string and make sure there is at least one item
-        String[] tmpList = permList.toLowerCase().split(",");
-        Assert.assertNotNull(tmpList);
-        Assert.assertNotEquals(0, tmpList.length);
+        String[] permissionList = permissionListString.toLowerCase().split(",");
+        Assert.assertNotNull(permissionList);
+        Assert.assertNotEquals(0, permissionList.length);
+
         // Parse the items and fill the list
         Set<Permission> permissions = new HashSet<>();
-        KapuaId currId = (KapuaId) stepData.get(LAST_ACCOUNT_ID);
+        KapuaId lastAccountId = (KapuaId) stepData.get(LAST_ACCOUNT_ID);
+
         // Get the current domain
-        Domain curDomain = (Domain) stepData.get(DOMAIN);
-        for (String perm : tmpList) {
-            switch (perm.trim()) {
+        Domain selectedDomain = (Domain) stepData.get(DOMAIN);
+        Assert.assertNotNull("Given Domain not found", selectedDomain);
+
+        // Generate permission
+        for (String permission : permissionList) {
+            switch (permission.trim()) {
                 case "read":
-                    permissions.add(permissionFactory.newPermission(curDomain.getDomain().getName(), Actions.read, currId));
+                    permissions.add(permissionFactory.newPermission(selectedDomain.getDomain().getName(), Actions.read, lastAccountId));
                     break;
                 case "write":
-                    permissions.add(permissionFactory.newPermission(curDomain.getDomain().getName(), Actions.write, currId));
+                    permissions.add(permissionFactory.newPermission(selectedDomain.getDomain().getName(), Actions.write, lastAccountId));
                     break;
                 case "delete":
-                    permissions.add(permissionFactory.newPermission(curDomain.getDomain().getName(), Actions.delete, currId));
+                    permissions.add(permissionFactory.newPermission(selectedDomain.getDomain().getName(), Actions.delete, lastAccountId));
                     break;
                 case "connect":
-                    permissions.add(permissionFactory.newPermission(curDomain.getDomain().getName(), Actions.connect, currId));
+                    permissions.add(permissionFactory.newPermission(selectedDomain.getDomain().getName(), Actions.connect, lastAccountId));
                     break;
                 case "execute":
-                    permissions.add(permissionFactory.newPermission(curDomain.getDomain().getName(), Actions.execute, currId));
+                    permissions.add(permissionFactory.newPermission(selectedDomain.getDomain().getName(), Actions.execute, lastAccountId));
+                    break;
+                case "all":
+                    permissions.add(permissionFactory.newPermission(selectedDomain.getDomain().getName(), null, lastAccountId));
                     break;
             }
         }
         // Make sure that there is at least one valid item
         Assert.assertFalse(permissions.isEmpty());
         stepData.put(PERMISSIONS, permissions);
+
+        if (restrictToLastCreatedGroup) {
+            restrictPermissionsToSpecificGroup();
+        }
     }
 
     @Given("The role {string}")
@@ -1262,6 +1293,15 @@ public class AuthorizationServiceSteps extends TestBase {
         }
     }
 
+    @When("I restrict permission(s) to last created group")
+    public void restrictPermissionsToSpecificGroup() {
+        Set<Permission> permissions = (Set<Permission>) stepData.get(PERMISSIONS);
+        Group group = (Group) stepData.get(GROUP);
+        for (Permission perm : permissions) {
+            perm.setGroupId(group.getId());
+        }
+    }
+
     @When("I create the permission(s)")
     public void createPermissionEntries() throws Exception {
         KapuaId currScope = (KapuaId) stepData.get(LAST_ACCOUNT_ID);
@@ -1287,6 +1327,35 @@ public class AuthorizationServiceSteps extends TestBase {
         } catch (KapuaException ex) {
             verifyException(ex);
         }
+    }
+
+    @When("I fetch user claims for the last account")
+    public void fetchUserClaimsForLastAccount() throws Exception {
+        KapuaId currScope = (KapuaId) stepData.get(LAST_ACCOUNT_ID);
+        try {
+            primeException();
+            Set<String> userClaims = authorizationService.fetchUserClaims(currScope);
+            stepData.put("UserClaims", userClaims);
+        } catch (KapuaException ex) {
+            verifyException(ex);
+        }
+    }
+
+    @Then("The user claims contains exactly")
+    public void checkThatUserClaimsContain(List<String> claims) {
+        Set<String> userClaims = (Set<String>) stepData.get("UserClaims");
+        for (String claim : claims) {
+            Assert.assertTrue(userClaims.contains(claim));
+            userClaims.remove(claim);
+        }
+        Assert.assertTrue(userClaims.isEmpty());
+    }
+
+    @Then("The computed user claims are the same of using another approach")
+    public void compareUserClaimsWithOldApproach() throws Exception {
+        KapuaId currScope = (KapuaId) stepData.get(LAST_ACCOUNT_ID);
+        Set<String> userClaims = (Set<String>) stepData.get("UserClaims");
+        Assert.assertEquals(locator.getComponent(ClaimsFetcher.class, "NoGroupsClaimsFetcher").fetchUserClaims(currScope), userClaims);
     }
 
     @When("I search for the last created permission")
@@ -1740,6 +1809,7 @@ public class AuthorizationServiceSteps extends TestBase {
     public void iCreateAGroupWithName(String groupName) throws Exception {
         GroupCreator groupCreator = groupFactory.newCreator(getCurrentScopeId());
         groupCreator.setName(groupName);
+        groupCreator.setDomain("device");
         try {
             primeException();
             stepData.remove(GROUP);
@@ -1757,6 +1827,7 @@ public class AuthorizationServiceSteps extends TestBase {
         for (int i = 0; i < invalidCharacters.length(); i++) {
             String groupName = GROUP + invalidCharacters.charAt(i);
             groupCreator.setName(groupName);
+            groupCreator.setDomain("device");
             try {
                 primeException();
                 stepData.remove(GROUP);
@@ -2306,6 +2377,7 @@ public class AuthorizationServiceSteps extends TestBase {
         GroupCreator groupCreator = groupFactory.newCreator(getCurrentScopeId());
         groupCreator.setName(groupName);
         groupCreator.setDescription(groupDescription);
+        groupCreator.setDomain("device");
         try {
             primeException();
             stepData.remove(GROUP);
@@ -2360,6 +2432,7 @@ public class AuthorizationServiceSteps extends TestBase {
         Assert.assertEquals(description1, group.getDescription());
         group.setDescription(description2);
         try {
+            TimeUnit.MILLISECONDS.sleep(1L); // Used to make entity.modifiedOn differ on fast machines
             Group groupSecond = groupService.update(group);
             stepData.put(GROUP_SECOND, groupSecond);
         } catch (KapuaException ex) {
@@ -2374,6 +2447,7 @@ public class AuthorizationServiceSteps extends TestBase {
             String groupName = GROUP_NAME + invalidSymbols.charAt(i);
             groupCreator.setName(groupName);
             groupCreator.setDescription(description);
+            groupCreator.setDomain("device");
             try {
                 primeException();
                 stepData.remove(GROUP);
@@ -2410,6 +2484,7 @@ public class AuthorizationServiceSteps extends TestBase {
             String groupDescription = "description" + invalidSymbols.charAt(i);
             groupCreator.setDescription(groupDescription);
             groupCreator.setName(GROUP_NAME + i);
+            groupCreator.setDomain("device");
             try {
                 primeException();
                 stepData.remove(GROUP);
@@ -2428,6 +2503,7 @@ public class AuthorizationServiceSteps extends TestBase {
             String groupDescription = "description" + invalidSymbols.charAt(i);
             groupCreator.setDescription(groupDescription);
             groupCreator.setName(GROUP_NAME + i);
+            groupCreator.setDomain("device");
             try {
                 primeException();
                 stepData.remove(GROUP);

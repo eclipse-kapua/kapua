@@ -12,6 +12,7 @@
  *******************************************************************************/
 package org.eclipse.kapua.service.user.steps;
 
+import com.google.common.base.MoreObjects;
 import com.google.inject.Singleton;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
@@ -21,11 +22,11 @@ import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import org.eclipse.kapua.KapuaException;
+import org.eclipse.kapua.KapuaRuntimeException;
 import org.eclipse.kapua.commons.model.id.KapuaEid;
 import org.eclipse.kapua.commons.security.KapuaSecurityUtils;
 import org.eclipse.kapua.locator.KapuaLocator;
 import org.eclipse.kapua.model.config.metatype.KapuaTocd;
-import org.eclipse.kapua.model.domain.Actions;
 import org.eclipse.kapua.model.id.KapuaId;
 import org.eclipse.kapua.model.id.KapuaIdImpl;
 import org.eclipse.kapua.model.query.KapuaQuery;
@@ -55,11 +56,14 @@ import org.eclipse.kapua.service.authentication.credential.mfa.MfaOptionFactory;
 import org.eclipse.kapua.service.authentication.credential.mfa.MfaOptionService;
 import org.eclipse.kapua.service.authentication.credential.mfa.shiro.MfaOptionFactoryImpl;
 import org.eclipse.kapua.service.authentication.credential.shiro.CredentialQueryImpl;
+import org.eclipse.kapua.service.authorization.access.AccessInfo;
 import org.eclipse.kapua.service.authorization.access.AccessInfoCreator;
 import org.eclipse.kapua.service.authorization.access.AccessInfoFactory;
 import org.eclipse.kapua.service.authorization.access.AccessInfoService;
 import org.eclipse.kapua.service.authorization.access.AccessPermission;
 import org.eclipse.kapua.service.authorization.access.AccessPermissionAttributes;
+import org.eclipse.kapua.service.authorization.access.AccessPermissionCreator;
+import org.eclipse.kapua.service.authorization.access.AccessPermissionFactory;
 import org.eclipse.kapua.service.authorization.access.AccessPermissionQuery;
 import org.eclipse.kapua.service.authorization.access.AccessPermissionService;
 import org.eclipse.kapua.service.authorization.access.shiro.AccessPermissionQueryImpl;
@@ -73,6 +77,8 @@ import org.eclipse.kapua.service.user.UserListResult;
 import org.eclipse.kapua.service.user.UserQuery;
 import org.eclipse.kapua.service.user.UserService;
 import org.eclipse.kapua.service.user.UserStatus;
+import org.eclipse.kapua.plugin.sso.openid.OpenIDLocator;
+import org.eclipse.kapua.service.user.UserType;
 import org.junit.Assert;
 
 import javax.inject.Inject;
@@ -88,6 +94,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Arrays;
+import java.util.Collections;
 
 /**
  * Implementation of Gherkin steps used in user test scenarios.
@@ -106,6 +114,7 @@ public class UserServiceSteps extends TestBase {
     private static final String LAST_FOUND_ACCESS_PERMISSION = "LastFoundAccessPermission";
     private static final String LAST_PERMISSION_ADDED_TO_USER = "LastPermissionAddedToUser";
     private static final String FOUND_USERS = "FoundUsers";
+    private StubOpenIDService stubOpenIDService;
 
     /**
      * User service by locator.
@@ -128,6 +137,7 @@ public class UserServiceSteps extends TestBase {
     private CredentialFactory credentialFactory;
     private CredentialsFactory credentialsFactory;
     private AccessPermissionService accessPermissionService;
+    private AccessPermissionFactory accessPermissionFactory;
 
     @Inject
     public UserServiceSteps(StepData stepData) {
@@ -151,6 +161,11 @@ public class UserServiceSteps extends TestBase {
         credentialFactory = locator.getFactory(CredentialFactory.class);
         credentialsFactory = locator.getFactory(CredentialsFactory.class);
         accessPermissionService = locator.getService(AccessPermissionService.class);
+        accessPermissionFactory = locator.getFactory(AccessPermissionFactory.class);
+        OpenIDLocator openIDLocator = locator.getComponent(OpenIDLocator.class);
+        if (openIDLocator.getService() instanceof StubOpenIDService) { //only in case the test is actually using the stubOpenIDService, otherwise it will be the real OpenIDService
+            stubOpenIDService = (StubOpenIDService) openIDLocator.getService(); //obtain the custom-test-injected stubOpenIdService
+        }
     }
 
     @Before
@@ -175,9 +190,15 @@ public class UserServiceSteps extends TestBase {
 
     @When("I create user")
     public void createUser() throws Exception {
-        stepData.remove("User");
-        User user = userService.create((UserCreator) stepData.get(USER_CREATOR));
-        stepData.put("User", user);
+        try {
+            primeException();
+            stepData.remove("User");
+            User user = userService.create((UserCreator) stepData.get(USER_CREATOR));
+            stepData.put("User", user);
+        }
+        catch (KapuaException | KapuaRuntimeException ex) {
+            verifyException(ex);
+        }
     }
 
     @Given("An invalid user")
@@ -497,6 +518,11 @@ public class UserServiceSteps extends TestBase {
         createPermissions(permissionList, (ComparableUser) stepData.get(LAST_USER), (Account) stepData.get(LAST_ACCOUNT));
     }
 
+    @Given("Add permissions with null target scope to the last created user")
+    public void givenPermissionsWithNullTargetScope(List<CucPermission> permissionList) throws Exception {
+        createPermissions(permissionList, (ComparableUser) stepData.get(LAST_USER), (Account) stepData.get(LAST_ACCOUNT), true);
+    }
+
     @Given("Full permissions")
     public void givenFullPermissions() throws Exception {
         createPermissions(null, (ComparableUser) stepData.get(LAST_USER), (Account) stepData.get(LAST_ACCOUNT));
@@ -712,6 +738,121 @@ public class UserServiceSteps extends TestBase {
         authenticationService.logout();
     }
 
+    // ****************************
+    // * SSO Stub control steps   *
+    // ****************************
+
+    @Given("brokering is enabled for current account with domains {string}")
+    public void brokeringEnabledWithDomains(String domainsStr) {
+        List<String> domains = Arrays.asList(domainsStr.split(","));
+        stubOpenIDService.setDefaultSSOData(SSODataTest.brokeringEnabled(domains));
+    }
+
+    @Given("brokering is enabled with no domains for current account")
+    public void brokeringEnabledWithNoDomains() {
+        stubOpenIDService.setDefaultSSOData(SSODataTest.brokeringEnabled(Collections.emptyList()));
+    }
+
+    @Given("brokering is enabled with null domains for current account")
+    public void brokeringEnabledWithNullDomains() {
+        stubOpenIDService.setDefaultSSOData(SSODataTest.brokeringEnabled(null));
+    }
+
+    @Given("brokering is disabled for current account")
+    public void brokeringDisabled() {
+        stubOpenIDService.setDefaultSSOData(SSODataTest.brokeringDisabled());
+    }
+
+    @Given("brokering has connection issues for current account")
+    public void brokeringWithConnectionIssues() {
+        stubOpenIDService.setDefaultSSOData(SSODataTest.withConnectionIssues());
+    }
+
+    @Given("SSO data is null for current account")
+    public void ssoDataIsNull() {
+        stubOpenIDService.setDefaultSSOData(null);
+    }
+
+    @Given("I reset SSO stub")
+    public void resetSSOStub() {
+        stubOpenIDService.reset();
+    }
+
+    // ****************************
+    // * External user steps      *
+    // ****************************
+
+    @Given("External user with name {string} and external username {string} in scope with id {int}")
+    public void createExternalUserWithExternalUsername(String userName, String externalUsername, int scopeId) {
+        KapuaEid scpId = new KapuaEid(BigInteger.valueOf(scopeId));
+        UserCreator uc = userFactory.newCreator(scpId, userName);
+        uc.setUserType(UserType.EXTERNAL);
+        uc.setExternalUsername(externalUsername);
+        uc.setStatus(UserStatus.ENABLED);
+        stepData.put(USER_CREATOR, uc);
+    }
+
+    @Given("External user with name {string} and external id {string} in scope with id {int}")
+    public void createExternalUserWithExternalId(String userName, String externalId, int scopeId) {
+        KapuaEid scpId = new KapuaEid(BigInteger.valueOf(scopeId));
+        UserCreator uc = userFactory.newCreator(scpId, userName);
+        uc.setUserType(UserType.EXTERNAL);
+        uc.setExternalId(externalId);
+        uc.setStatus(UserStatus.ENABLED);
+        stepData.put(USER_CREATOR, uc);
+    }
+
+    @Given("External user with name {string}, external username {string} and external id {string} in scope with id {int}")
+    public void createExternalUserWithBothIdentifiers(String userName, String externalUsername, String externalId, int scopeId) {
+        KapuaEid scpId = new KapuaEid(BigInteger.valueOf(scopeId));
+        UserCreator uc = userFactory.newCreator(scpId, userName);
+        uc.setUserType(UserType.EXTERNAL);
+        uc.setExternalUsername(externalUsername);
+        uc.setExternalId(externalId);
+        uc.setStatus(UserStatus.ENABLED);
+        stepData.put(USER_CREATOR, uc);
+    }
+
+    @Given("I update external user username to {string}")
+    public void updateExternalUserUsername(String externalUsername) throws Exception {
+        User user = (User) stepData.get("User");
+        user.setExternalUsername(externalUsername);
+        try {
+            primeException();
+            user = userService.update(user);
+            stepData.put("User", user);
+        } catch (KapuaException ke) {
+            verifyException(ke);
+        }
+    }
+
+    @Given("I update external user external id to {string}")
+    public void updateExternalUserExternalId(String externalId) throws Exception {
+        User user = (User) stepData.get("User");
+        user.setExternalId(externalId);
+        try {
+            primeException();
+            user = userService.update(user);
+            stepData.put("User", user);
+        } catch (KapuaException ke) {
+            verifyException(ke);
+        }
+    }
+
+    @Then("I find external user with external username {string}")
+    public void findExternalUserWithExternalUsername(String externalUsername) throws Exception {
+        User user = (User) stepData.get("User");
+        Assert.assertNotNull(user);
+        Assert.assertEquals(externalUsername, user.getExternalUsername());
+    }
+
+    @Then("I find external user with external id {string}")
+    public void findExternalUserWithExternalId(String externalId) throws Exception {
+        User user = (User) stepData.get("User");
+        Assert.assertNotNull(user);
+        Assert.assertEquals(externalId, user.getExternalId());
+    }
+
     // *******************
     // * Private Helpers *
     // *******************
@@ -842,10 +983,48 @@ public class UserServiceSteps extends TestBase {
      * @throws Exception
      */
     private void createPermissions(List<CucPermission> permissionList, ComparableUser user, Account account) throws Exception {
+        createPermissions(permissionList, user, account, false);
+    }
+
+    /**
+     * Creates permissions for user with specified account. Permissions are created in priveledged mode.
+     *
+     * @param permissionList  list of permissions for user
+     * @param user            user for whom permissions are set
+     * @param account         account in which user is defined
+     * @param nullTargetScope if true, permissions target scope id is set to null (a.k.a. all scopes),
+     *                        otherwise if targetScopeId is not set user scope that is specifed as account
+     * @throws Exception
+     */
+    private void createPermissions(List<CucPermission> permissionList, ComparableUser user, Account account, boolean nullTargetScope) throws Exception {
         KapuaSecurityUtils.doPrivileged(() -> {
             primeException();
             try {
-                accessInfoService.create(accessInfoCreatorCreator(permissionList, user, account));
+                AccessInfo accessInfo = accessInfoService.findByUserId(user.getUser().getScopeId(), user.getUser().getId());
+
+                // If AccessInfo does not exist, create a new one.
+                if (accessInfo == null) {
+                    accessInfoService.create(accessInfoCreatorCreator(permissionList, user, account, nullTargetScope));
+                }
+                // If Access info exists, add to the existing one.
+                else {
+                    for (CucPermission cucPermission : permissionList) {
+
+                        AccessPermissionCreator accessPermissionCreator = accessPermissionFactory.newCreator(accessInfo.getScopeId());
+                        accessPermissionCreator.setAccessInfoId(accessInfo.getId());
+                        accessPermissionCreator.setPermission(
+                            permissionFactory.newPermission(
+                                cucPermission.getDomain(),
+                                cucPermission.getAction(),
+                                targetScopeIdOf(cucPermission, account, nullTargetScope),
+                                null,
+                                cucPermission.getForwardable()
+                            )
+                        );
+
+                        accessPermissionService.create(accessPermissionCreator);
+                    }
+                }
             } catch (KapuaException ke) {
                 verifyException(ke);
             }
@@ -855,37 +1034,56 @@ public class UserServiceSteps extends TestBase {
     }
 
     /**
+     * Resolves the target scope id of the given permission.
+     *
+     * @param cucPermission   the permission
+     * @param account         the account of the user, used when the permission targetScopeId is not set
+     * @param nullTargetScope if true, returns null (a.k.a. all scopes)
+     * @return the target scope id of the permission
+     */
+    private KapuaId targetScopeIdOf(CucPermission cucPermission, Account account, boolean nullTargetScope) {
+        return nullTargetScope ? null : MoreObjects.firstNonNull(cucPermission.getTargetScopeId(), account.getId());
+    }
+
+    /**
      * Create accessInfoCreator instance with data about user permissions.
      * If target scope is not defined in permission list use account scope.
      *
      * @param permissionList list of all permissions
      * @param user           user for which permissions are set
      * @param account        that user belongs to
+     * @param nullTargetScope if true, permissions target scope id is set to null (a.k.a. all scopes)
      * @return AccessInfoCreator instance for creating user permissions
      */
-    private AccessInfoCreator accessInfoCreatorCreator(List<CucPermission> permissionList, ComparableUser user, Account account) throws KapuaException {
-        AccessInfoCreator accessInfoCreator = accessInfoFactory.newCreator(account.getId());
-        accessInfoCreator.setUserId(user.getUser().getId());
-        accessInfoCreator.setScopeId(user.getUser().getScopeId());
+    private AccessInfoCreator accessInfoCreatorCreator(List<CucPermission> permissionList, ComparableUser user, Account account, boolean nullTargetScope) throws KapuaException {
         Set<Permission> permissions = new HashSet<>();
         if (permissionList != null) {
             for (CucPermission cucPermission : permissionList) {
                 stepData.remove(LAST_PERMISSION_ADDED_TO_USER);
-                Actions action = cucPermission.getAction();
-                KapuaId targetScopeId = cucPermission.getTargetScopeId();
-                if (targetScopeId == null) {
-                    targetScopeId = (KapuaEid) account.getId();
-                }
-                Permission permission = permissionFactory.newPermission(cucPermission.getDomain(),
-                        action, targetScopeId);
+
+                Permission permission =
+                    permissionFactory.newPermission(
+                        cucPermission.getDomain(),
+                        cucPermission.getAction(),
+                        targetScopeIdOf(cucPermission, account, nullTargetScope),
+                        null,
+                        cucPermission.getForwardable()
+                );
                 permissions.add(permission);
+
                 stepData.put(LAST_PERMISSION_ADDED_TO_USER, permission);
             }
         } else {
-            Permission permission = permissionFactory.newPermission((String) null, null, null);
-            permissions.add(permission);
+            permissions.add(
+                permissionFactory.newPermission(null, null, null)
+            );
         }
+
+        AccessInfoCreator accessInfoCreator = accessInfoFactory.newCreator(account.getId());
+        accessInfoCreator.setUserId(user.getUser().getId());
+        accessInfoCreator.setScopeId(user.getUser().getScopeId());
         accessInfoCreator.setPermissions(permissions);
+
         return accessInfoCreator;
     }
 

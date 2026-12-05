@@ -18,11 +18,14 @@ import org.eclipse.kapua.KapuaUnauthenticatedException;
 import org.eclipse.kapua.app.console.module.api.setting.ConsoleSetting;
 import org.eclipse.kapua.app.console.module.api.setting.ConsoleSettingKeys;
 import org.eclipse.kapua.app.console.module.api.shared.util.GwtKapuaCommonsModelConverter;
-import org.eclipse.kapua.app.console.module.data.shared.util.KapuaGwtDataModelConverter;
+import org.eclipse.kapua.app.console.module.api.shared.util.KapuaGwtCommonsModelConverter;
 import org.eclipse.kapua.locator.KapuaLocator;
+import org.eclipse.kapua.model.type.ObjectTypeConverter;
 import org.eclipse.kapua.service.datastore.MessageStoreFactory;
 import org.eclipse.kapua.service.datastore.MessageStoreService;
 import org.eclipse.kapua.service.datastore.internal.mediator.MessageField;
+import org.eclipse.kapua.service.datastore.internal.setting.DatastoreSettings;
+import org.eclipse.kapua.service.datastore.internal.setting.DatastoreSettingsKey;
 import org.eclipse.kapua.service.datastore.model.DatastoreMessage;
 import org.eclipse.kapua.service.datastore.model.MessageListResult;
 import org.eclipse.kapua.service.datastore.model.query.MessageQuery;
@@ -30,6 +33,7 @@ import org.eclipse.kapua.service.datastore.model.query.predicate.DatastorePredic
 import org.eclipse.kapua.service.storable.model.query.SortDirection;
 import org.eclipse.kapua.service.storable.model.query.SortField;
 import org.eclipse.kapua.service.storable.model.query.predicate.AndPredicate;
+import org.eclipse.kapua.service.storable.model.query.predicate.OrPredicate;
 import org.eclipse.kapua.service.storable.model.query.predicate.RangePredicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +54,8 @@ public class DataExporterServlet extends HttpServlet {
     private static final Logger LOG = LoggerFactory.getLogger(DataExporterServlet.class);
 
     private static final KapuaLocator LOCATOR = KapuaLocator.getInstance();
+
+    private static final DatastoreSettings DATASTORE_SETTINGS = LOCATOR.getComponent(DatastoreSettings.class);
 
     private static final MessageStoreFactory MESSAGE_STORE_FACTORY = LOCATOR.getFactory(MessageStoreFactory.class);
 
@@ -82,6 +88,7 @@ public class DataExporterServlet extends HttpServlet {
             String device = request.getParameter("device");
             String asset = request.getParameter("asset");
             String[] headers = request.getParameterValues("headers");
+            String[] headerTypes = request.getParameterValues("headerTypes");
             String startDate = request.getParameter("startDate");
             String endDate = request.getParameter("endDate");
             String sortField = "timestamp";
@@ -114,6 +121,10 @@ public class DataExporterServlet extends HttpServlet {
                 throw new IllegalArgumentException("headers");
             }
 
+            if (headerTypes == null || headerTypes.length != headers.length) {
+                throw new IllegalArgumentException("headerTypes");
+            }
+
             DataExporter dataExporter;
             if ("csv".equals(format)) {
                 dataExporter = new DataExporterCsv(response, topicOrDevice);
@@ -127,6 +138,17 @@ public class DataExporterServlet extends HttpServlet {
             RangePredicate datePredicate = DATASTORE_PREDICATE_FACTORY.newRangePredicate(MessageField.TIMESTAMP, start, end);
             predicate.getPredicates().add(datePredicate);
 
+            // Only export messages containing at least one of the selected metrics
+            OrPredicate metricsPredicate = DATASTORE_PREDICATE_FACTORY.newOrPredicate();
+            for (int i = 0; i < headers.length; i++) {
+                try {
+                    metricsPredicate.getPredicates().add(DATASTORE_PREDICATE_FACTORY.newMetricExistsPredicate(headers[i], (Class<? extends Comparable>) ObjectTypeConverter.fromString(headerTypes[i].toLowerCase())));
+                } catch (ClassNotFoundException e) {
+                    throw new IllegalArgumentException("headerTypes");
+                }
+            }
+            predicate.getPredicates().add(metricsPredicate);
+
             if (sortField != null && sortDir != null) {
                 query.setSortFields(Collections.singletonList(SortField.of(sortField, SortDirection.valueOf(sortDir))));
             }
@@ -134,7 +156,7 @@ public class DataExporterServlet extends HttpServlet {
             query.setPredicate(predicate);
             MessageListResult result;
             long totalCount = 0;
-            totalCount = KapuaGwtDataModelConverter.countEsDataCap10k(MESSAGE_STORE_SERVICE, query);
+            totalCount = KapuaGwtCommonsModelConverter.countEsDataCapped(MESSAGE_STORE_SERVICE, query, DATASTORE_SETTINGS.getInt(DatastoreSettingsKey.MAX_RESULT_WINDOW_VALUE));
 
             long totalOffset = 0;
             query.setLimit(250);

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Copyright (c) 2026, 2026 Eurotech and/or its affiliates and others
+
+    This program and the accompanying materials are made
+    available under the terms of the Eclipse Public License 2.0
+    which is available at https://www.eclipse.org/legal/epl-2.0/
+
+    SPDX-License-Identifier: EPL-2.0
+
+    Contributors:
+        Eurotech - initial API and implementation
+ -->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="KapuaDB/changelog-foreignkeys-1.2.0.xml">
+
+    <changeSet id="changelog-user_group-foreignkey-2.1.0-cleanup" author="eurotech">
+
+        <preConditions onFail="CONTINUE">
+            <and>
+                <tableExists tableName="usr_user_group"/>
+                <tableExists tableName="athz_group"/>
+            </and>
+        </preConditions>
+
+        <delete tableName="usr_user_group">
+            <where>group_id NOT IN (SELECT id FROM athz_group)</where>
+        </delete>
+    </changeSet>
+
+    <changeSet id="changelog-user_group-foreignkey-2.1.0" author="eurotech">
+        <preConditions onFail="CONTINUE">
+            <and>
+                <tableExists tableName="usr_user_group"/>
+                <tableExists tableName="athz_group"/>
+            </and>
+        </preConditions>
+
+        <addForeignKeyConstraint constraintName="fk_dvc_user_group_group_id"
+                                 baseTableName="usr_user_group"
+                                 baseColumnNames="group_id"
+                                 referencedTableName="athz_group"
+                                 referencedColumnNames="id"
+                                 onDelete="RESTRICT"
+                                 onUpdate="RESTRICT"/>
+    </changeSet>
+
+</databaseChangeLog>

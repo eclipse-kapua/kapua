@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2021, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2021, 2025 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -12,17 +12,13 @@
  *******************************************************************************/
 package org.eclipse.kapua.service.authorization.shiro;
 
+import java.util.Map;
+
 import javax.inject.Named;
 import javax.inject.Singleton;
 
-import org.eclipse.kapua.commons.configuration.AccountRelativeFinder;
-import org.eclipse.kapua.commons.configuration.CachingServiceConfigRepository;
-import org.eclipse.kapua.commons.configuration.ResourceLimitedServiceConfigurationManagerImpl;
-import org.eclipse.kapua.commons.configuration.RootUserTester;
-import org.eclipse.kapua.commons.configuration.ServiceConfigImplJpaRepository;
+import com.google.inject.Provider;
 import org.eclipse.kapua.commons.configuration.ServiceConfigurationManager;
-import org.eclipse.kapua.commons.configuration.ServiceConfigurationManagerCachingWrapper;
-import org.eclipse.kapua.commons.configuration.UsedEntitiesCounterImpl;
 import org.eclipse.kapua.commons.core.AbstractKapuaModule;
 import org.eclipse.kapua.commons.core.ServiceModule;
 import org.eclipse.kapua.commons.event.ServiceEventHouseKeeperFactoryImpl;
@@ -36,12 +32,12 @@ import org.eclipse.kapua.commons.service.event.store.api.EventStoreFactory;
 import org.eclipse.kapua.commons.service.event.store.api.EventStoreRecordRepository;
 import org.eclipse.kapua.commons.service.event.store.internal.EventStoreServiceImpl;
 import org.eclipse.kapua.commons.service.internal.cache.KapuaCacheManager;
-import org.eclipse.kapua.commons.util.xml.XmlUtil;
 import org.eclipse.kapua.event.ServiceEventBus;
 import org.eclipse.kapua.event.ServiceEventBusException;
 import org.eclipse.kapua.model.domain.Actions;
 import org.eclipse.kapua.model.domain.Domain;
 import org.eclipse.kapua.model.domain.DomainEntry;
+import org.eclipse.kapua.service.authentication.AuthenticationService;
 import org.eclipse.kapua.service.authorization.AuthorizationService;
 import org.eclipse.kapua.service.authorization.access.AccessInfoFactory;
 import org.eclipse.kapua.service.authorization.access.AccessInfoRepository;
@@ -75,11 +71,25 @@ import org.eclipse.kapua.service.authorization.domain.shiro.DomainImplJpaReposit
 import org.eclipse.kapua.service.authorization.domain.shiro.DomainRegistryServiceImpl;
 import org.eclipse.kapua.service.authorization.domain.shiro.DomainsAligner;
 import org.eclipse.kapua.service.authorization.group.GroupFactory;
+import org.eclipse.kapua.service.authorization.group.GroupPermissionFactory;
+import org.eclipse.kapua.service.authorization.group.GroupPermissionService;
 import org.eclipse.kapua.service.authorization.group.GroupRepository;
+import org.eclipse.kapua.service.authorization.group.GroupRoleFactory;
+import org.eclipse.kapua.service.authorization.group.GroupRoleService;
 import org.eclipse.kapua.service.authorization.group.GroupService;
 import org.eclipse.kapua.service.authorization.group.shiro.GroupFactoryImpl;
 import org.eclipse.kapua.service.authorization.group.shiro.GroupImplJpaRepository;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupPermissionFactoryImpl;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupPermissionRepository;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupPermissionRepositoryJpa;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupPermissionServiceImpl;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupRoleFactoryImpl;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupRoleRepository;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupRoleRepositoryJpa;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupRoleServiceImpl;
 import org.eclipse.kapua.service.authorization.group.shiro.GroupServiceImpl;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupServiceValidationUtils;
+import org.eclipse.kapua.service.authorization.group.shiro.GroupServiceValidationUtilsImpl;
 import org.eclipse.kapua.service.authorization.permission.PermissionFactory;
 import org.eclipse.kapua.service.authorization.permission.shiro.PermissionFactoryImpl;
 import org.eclipse.kapua.service.authorization.permission.shiro.PermissionValidator;
@@ -97,7 +107,13 @@ import org.eclipse.kapua.service.authorization.role.shiro.RolePermissionFactoryI
 import org.eclipse.kapua.service.authorization.role.shiro.RolePermissionImplJpaRepository;
 import org.eclipse.kapua.service.authorization.role.shiro.RolePermissionServiceImpl;
 import org.eclipse.kapua.service.authorization.role.shiro.RoleServiceImpl;
+import org.eclipse.kapua.service.authorization.shiro.claims.ClaimsFetcher;
+import org.eclipse.kapua.service.authorization.shiro.claims.ClaimsFetcherImpl;
 import org.eclipse.kapua.service.authorization.shiro.setting.KapuaAuthorizationSetting;
+import org.eclipse.kapua.service.tag.TagFactory;
+import org.eclipse.kapua.service.tag.TagService;
+import org.eclipse.kapua.service.user.UserService;
+import org.eclipse.kapua.service.user.group.UserGroupService;
 import org.eclipse.kapua.storage.TxManager;
 
 import com.google.inject.Provides;
@@ -107,7 +123,6 @@ public class AuthorizationModule extends AbstractKapuaModule {
 
     @Override
     protected void configureModule() {
-        bind(AuthorizationService.class).to(AuthorizationServiceImpl.class).in(Singleton.class);
         bind(RoleFactory.class).to(RoleFactoryImpl.class).in(Singleton.class);
 
         bind(DomainFactory.class).to(DomainFactoryImpl.class).in(Singleton.class);
@@ -121,6 +136,9 @@ public class AuthorizationModule extends AbstractKapuaModule {
         bind(RolePermissionFactory.class).to(RolePermissionFactoryImpl.class).in(Singleton.class);
 
         bind(GroupFactory.class).to(GroupFactoryImpl.class).in(Singleton.class);
+        bind(GroupPermissionFactory.class).to(GroupPermissionFactoryImpl.class).in(Singleton.class);
+        bind(GroupRoleFactory.class).to(GroupRoleFactoryImpl.class).in(Singleton.class);
+
         bind(KapuaAuthorizationSetting.class).in(Singleton.class);
         bind(PermissionValidator.class).in(Singleton.class);
         bind(PermissionMapper.class).to(PermissionMapperImpl.class).in(Singleton.class);
@@ -159,7 +177,7 @@ public class AuthorizationModule extends AbstractKapuaModule {
             EventStoreRecordRepository eventStoreRecordRepository,
             ServiceEventBus serviceEventBus,
             KapuaAuthorizationSetting kapuaAuthorizationSetting,
-            @Named("eventsModuleName") String eventModuleName
+            @Named("authorizationEvtSubscriptionGroupId") String subscriptionGroupId
     ) throws ServiceEventBusException {
         return new AuthorizationServiceModule(
                 accessInfoService,
@@ -178,8 +196,23 @@ public class AuthorizationModule extends AbstractKapuaModule {
                         txManagerFactory.create("kapua-authorization"),
                         serviceEventBus
                 ), serviceEventBus,
-                eventModuleName);
+                subscriptionGroupId);
     }
+
+    @Provides
+    @Singleton
+    AuthorizationService authorizationService(
+            UserService userService,
+            PermissionMapper permissionMapper,
+            @Named("defaultClaimsFetcher") Provider<ClaimsFetcher> claimsFetcher
+    ) {
+        return new AuthorizationServiceImpl(
+            userService,
+            permissionMapper,
+            claimsFetcher
+        );
+    }
+
 
     @Provides
     @Singleton
@@ -188,6 +221,23 @@ public class AuthorizationModule extends AbstractKapuaModule {
             KapuaJpaTxManagerFactory jpaTxManagerFactory
     ) {
         return jpaTxManagerFactory.create("kapua-authorization");
+    }
+
+    @Provides
+    @Singleton
+    @Named("defaultClaimsFetcher")
+    ClaimsFetcher defaultClaimsFetcher(
+            AuthorizationService authorizationService,
+            AuthenticationService authenticationService,
+            PermissionFactory permissionFactory,
+            DomainRegistryService domainService,
+            DomainFactory domainFactory) {
+        return new ClaimsFetcherImpl(
+                authorizationService,
+                authenticationService,
+                permissionFactory,
+                domainService,
+                domainFactory);
     }
 
     @Provides
@@ -239,7 +289,7 @@ public class AuthorizationModule extends AbstractKapuaModule {
             AccessInfoFactory accessInfoFactory,
             AccessRoleService accessRoleService,
             AccessInfoService accessInfoService,
-            @Named("RoleServiceConfigurationManager") ServiceConfigurationManager serviceConfigurationManager,
+            Map<Class<?>, ServiceConfigurationManager> serviceConfigurationManagersByServiceClass,
             RoleRepository roleRepository,
             RolePermissionRepository rolePermissionRepository,
             KapuaJpaTxManagerFactory jpaTxManagerFactory,
@@ -253,7 +303,7 @@ public class AuthorizationModule extends AbstractKapuaModule {
                 accessInfoFactory,
                 accessRoleService,
                 accessInfoService,
-                serviceConfigurationManager,
+                serviceConfigurationManagersByServiceClass.get(RoleService.class),
                 jpaTxManagerFactory.create("kapua-authorization"),
                 roleRepository,
                 rolePermissionRepository,
@@ -263,84 +313,69 @@ public class AuthorizationModule extends AbstractKapuaModule {
 
     @Provides
     @Singleton
-    @Named("RoleServiceConfigurationManager")
-    public ServiceConfigurationManager roleServiceConfigurationManager(
-            RoleFactory roleFactory,
-            RootUserTester rootUserTester,
-            AccountRelativeFinder accountRelativeFinder,
-            RoleRepository roleRepository,
-            KapuaJpaRepositoryConfiguration jpaRepoConfig,
-            EntityCacheFactory entityCacheFactory,
-            XmlUtil xmlUtil
+    RoleRepository roleRepository(
+            NamedCacheFactory namedCacheFactory,
+            KapuaJpaRepositoryConfiguration jpaRepoConfig
     ) {
-        return new ServiceConfigurationManagerCachingWrapper(
-                new ResourceLimitedServiceConfigurationManagerImpl(
-                        RoleService.class.getName(),
-                        new CachingServiceConfigRepository(
-                                new ServiceConfigImplJpaRepository(jpaRepoConfig),
-                                entityCacheFactory.createCache("AbstractKapuaConfigurableServiceCacheId")
-                        ),
-                        rootUserTester,
-                        accountRelativeFinder,
-                        new UsedEntitiesCounterImpl(
-                                roleFactory,
-                                roleRepository
-                        ),
-                        xmlUtil));
+        return new RoleCachingRepository(
+            new RoleImplJpaRepository(jpaRepoConfig),
+            namedCacheFactory.createCache("RoleId", "RoleName")
+        );
     }
 
     @Provides
     @Singleton
-    RoleRepository roleRepository(NamedCacheFactory namedCacheFactory, KapuaJpaRepositoryConfiguration jpaRepoConfig) {
-        return new RoleCachingRepository(new RoleImplJpaRepository(jpaRepoConfig),
-                namedCacheFactory.createCache("RoleId", "RoleName"));
+    RolePermissionRepository rolePermissionRepository(
+            KapuaJpaRepositoryConfiguration jpaRepoConfig,
+            EntityCacheFactory entityCacheFactory
+    ) {
+        return new RolePermissionCachingRepository(
+            new RolePermissionImplJpaRepository(jpaRepoConfig),
+            entityCacheFactory.createCache("RolePermissionId")
+        );
     }
 
     @Provides
     @Singleton
-    RolePermissionRepository rolePermissionRepository(KapuaJpaRepositoryConfiguration jpaRepoConfig,
-            EntityCacheFactory entityCacheFactory) {
-        return new RolePermissionCachingRepository(new RolePermissionImplJpaRepository(jpaRepoConfig),
-                entityCacheFactory.createCache("RolePermissionId"));
-    }
-
-    @Provides
-    @Singleton
-    GroupService groupService(PermissionFactory permissionFactory,
+    GroupService groupService(
+            PermissionFactory permissionFactory,
             AuthorizationService authorizationService,
-            @Named("GroupServiceConfigurationManager") ServiceConfigurationManager serviceConfigurationManager,
+            Map<Class<?>, ServiceConfigurationManager> serviceConfigurationManagersByServiceClass,
+            GroupServiceValidationUtils groupServiceValidationUtils,
             GroupRepository groupRepository,
-            KapuaJpaTxManagerFactory jpaTxManagerFactory) {
-        return new GroupServiceImpl(permissionFactory, authorizationService, serviceConfigurationManager,
-                jpaTxManagerFactory.create("kapua-authorization"),
-                groupRepository);
+            GroupQueryHelper groupQueryHelper,
+            KapuaJpaTxManagerFactory jpaTxManagerFactory
+    ) {
+        return new GroupServiceImpl(
+            jpaTxManagerFactory.create("kapua-authorization"),
+            serviceConfigurationManagersByServiceClass.get(GroupService.class),
+            authorizationService,
+            permissionFactory,
+            groupServiceValidationUtils,
+            groupQueryHelper,
+            groupRepository);
     }
 
     @Provides
     @Singleton
-    @Named("GroupServiceConfigurationManager")
-    public ServiceConfigurationManager groupServiceConfigurationManager(
-            GroupFactory factory,
-            RootUserTester rootUserTester,
-            AccountRelativeFinder accountRelativeFinder,
-            GroupRepository groupRepository,
-            KapuaJpaRepositoryConfiguration jpaRepoConfig,
-            EntityCacheFactory entityCacheFactory,
-            XmlUtil xmlUtil
+    public GroupServiceValidationUtils groupServiceValidationUtils(
+            AuthorizationService authorizationService,
+            PermissionFactory permissionFactory,
+            Map<Class<?>, ServiceConfigurationManager> serviceConfigurationManagersByServiceClass,
+            DomainRegistryService domainRegistryService,
+            TagService tagService,
+            TagFactory tagFactory,
+            GroupRepository userRepository
     ) {
-        return new ServiceConfigurationManagerCachingWrapper(
-                new ResourceLimitedServiceConfigurationManagerImpl(
-                        GroupService.class.getName(),
-                        new CachingServiceConfigRepository(
-                                new ServiceConfigImplJpaRepository(jpaRepoConfig),
-                                entityCacheFactory.createCache("AbstractKapuaConfigurableServiceCacheId")
-                        ),
-                        rootUserTester,
-                        accountRelativeFinder,
-                        new UsedEntitiesCounterImpl(
-                                factory,
-                                groupRepository
-                        ), xmlUtil));
+        return new GroupServiceValidationUtilsImpl(
+                authorizationService,
+                permissionFactory,
+                serviceConfigurationManagersByServiceClass.get(GroupService.class),
+                domainRegistryService,
+                tagService,
+                tagFactory,
+                userRepository
+        );
     }
 
     @Provides
@@ -349,28 +384,81 @@ public class AuthorizationModule extends AbstractKapuaModule {
         return new GroupImplJpaRepository(jpaRepoConfig);
     }
 
+
+    @Provides
+    @Singleton
+    GroupPermissionService groupPermissionService(
+            AuthorizationService authorizationService,
+            PermissionFactory permissionFactory,
+            GroupPermissionRepository groupPermissionRepository,
+            GroupRepository groupRepository,
+            KapuaJpaTxManagerFactory jpaTxManagerFactory,
+            PermissionValidator permissionValidator
+    ) {
+        return new GroupPermissionServiceImpl(
+                authorizationService,
+                permissionFactory,
+                jpaTxManagerFactory.create("kapua-authorization"),
+                groupPermissionRepository,
+                groupRepository,
+                permissionValidator);
+    }
+
+    @Provides
+    @Singleton
+    GroupPermissionRepository groupPermissionRepository(KapuaJpaRepositoryConfiguration jpaRepoConfig) {
+        return new GroupPermissionRepositoryJpa(jpaRepoConfig);
+    }
+
+    @Provides
+    @Singleton
+    GroupRoleService groupRoleService(
+            KapuaJpaTxManagerFactory jpaTxManagerFactory,
+            AuthorizationService authorizationService,
+            PermissionFactory permissionFactory,
+            GroupRepository groupRepository,
+            RoleRepository roleRepository,
+            GroupRoleRepository groupRoleRepository
+    ) {
+        return new GroupRoleServiceImpl(
+            jpaTxManagerFactory.create("kapua-authorization"),
+            authorizationService,
+            permissionFactory,
+            groupRepository,
+            roleRepository,
+            groupRoleRepository
+        );
+    }
+
+    @Provides
+    @Singleton
+    GroupRoleRepository groupRoleRepository(KapuaJpaRepositoryConfiguration jpaRepoConfig) {
+        return new GroupRoleRepositoryJpa(jpaRepoConfig);
+    }
+
     @Provides
     @Singleton
     AccessInfoService accessInfoService(
             AuthorizationService authorizationService,
             PermissionFactory permissionFactory,
+            KapuaJpaTxManagerFactory jpaTxManagerFactory,
             RoleRepository roleRepository,
-            AccessRoleFactory accessRoleFactory,
-            AccessRoleRepository accessRoleRepository,
+            RolePermissionRepository rolePermissionRepository,
             AccessInfoRepository accessInfoRepository,
-            AccessInfoFactory accessInfoFactory,
+            AccessRoleRepository accessRoleRepository,
+            AccessRoleFactory accessRoleFactory,
             AccessPermissionRepository accessPermissionRepository,
             AccessPermissionFactory accessPermissionFactory,
-            KapuaJpaTxManagerFactory jpaTxManagerFactory,
             PermissionValidator permissionValidator) {
-        return new AccessInfoServiceImpl(authorizationService,
+        return new AccessInfoServiceImpl(
+                authorizationService,
                 permissionFactory,
                 jpaTxManagerFactory.create("kapua-authorization"),
                 roleRepository,
-                accessRoleFactory,
-                accessRoleRepository,
+                rolePermissionRepository,
                 accessInfoRepository,
-                accessInfoFactory,
+                accessRoleRepository,
+                accessRoleFactory,
                 accessPermissionRepository,
                 accessPermissionFactory,
                 permissionValidator);
@@ -378,7 +466,11 @@ public class AuthorizationModule extends AbstractKapuaModule {
 
     @Provides
     @Singleton
-    AccessInfoRepository accessInfoRepository(KapuaCacheManager kapuaCacheManager, CommonsMetric commonsMetric, KapuaJpaRepositoryConfiguration jpaRepoConfig) {
+    AccessInfoRepository accessInfoRepository(
+            KapuaCacheManager kapuaCacheManager,
+            CommonsMetric commonsMetric,
+            KapuaJpaRepositoryConfiguration jpaRepoConfig
+    ) {
         return new AccessInfoCachingRepository(
                 new AccessInfoImplJpaRepository(jpaRepoConfig),
                 new AccessInfoCacheFactory(kapuaCacheManager, commonsMetric).createCache()
@@ -390,16 +482,19 @@ public class AuthorizationModule extends AbstractKapuaModule {
     AccessPermissionService accessPermissionService(
             AuthorizationService authorizationService,
             PermissionFactory permissionFactory,
-            AccessPermissionRepository accessPermissionRepository,
-            AccessInfoRepository accessInfoRepository,
             KapuaJpaTxManagerFactory jpaTxManagerFactory,
-            PermissionValidator permissionValidator) {
-        return new AccessPermissionServiceImpl(authorizationService,
+            AccessInfoRepository accessInfoRepository,
+            AccessPermissionRepository accessPermissionRepository,
+            PermissionValidator permissionValidator
+    ) {
+        return new AccessPermissionServiceImpl(
+                authorizationService,
                 permissionFactory,
                 jpaTxManagerFactory.create("kapua-authorization"),
-                accessPermissionRepository,
                 accessInfoRepository,
-                permissionValidator);
+                accessPermissionRepository,
+                permissionValidator
+        );
     }
 
     @Provides
@@ -414,19 +509,21 @@ public class AuthorizationModule extends AbstractKapuaModule {
 
     @Provides
     @Singleton
-    AccessRoleService accessRoleService(RoleRepository roleRepository,
-            AccessInfoRepository accessInfoRepository,
-            AccessRoleRepository accessRoleRepository,
+    AccessRoleService accessRoleService(
             AuthorizationService authorizationService,
             PermissionFactory permissionFactory,
-            KapuaJpaTxManagerFactory jpaTxManagerFactory) {
+            KapuaJpaTxManagerFactory jpaTxManagerFactory,
+            RoleRepository roleRepository,
+            AccessInfoRepository accessInfoRepository,
+            AccessRoleRepository accessRoleRepository
+    ) {
         return new AccessRoleServiceImpl(
+                authorizationService,
+                permissionFactory,
                 jpaTxManagerFactory.create("kapua-authorization"),
                 roleRepository,
                 accessInfoRepository,
-                accessRoleRepository,
-                authorizationService,
-                permissionFactory
+                accessRoleRepository
         );
     }
 
@@ -443,19 +540,21 @@ public class AuthorizationModule extends AbstractKapuaModule {
     @Singleton
     GroupQueryHelper groupQueryHelper(
             KapuaJpaTxManagerFactory jpaTxManagerFactory,
+            AccessInfoService accessInfoService,
             AccessInfoFactory accessInfoFactory,
             AccessInfoRepository accessInfoRepository,
-            AccessPermissionRepository accessPermissionRepository,
-            AccessRoleRepository accessRoleRepository,
-            RoleRepository roleRepository,
-            RolePermissionRepository rolePermissionRepository) {
+            DomainRepository domainRepository,
+            UserService userService,
+            UserGroupService userGroupService
+    ) {
         return new GroupQueryHelperImpl(
-                jpaTxManagerFactory.create("kapua-authorization"),
-                accessInfoFactory,
-                accessInfoRepository,
-                accessPermissionRepository,
-                accessRoleRepository,
-                roleRepository,
-                rolePermissionRepository);
+            jpaTxManagerFactory.create("kapua-authorization"),
+            accessInfoService,
+            accessInfoFactory,
+            accessInfoRepository,
+            domainRepository,
+            userService,
+            userGroupService
+        );
     }
 }

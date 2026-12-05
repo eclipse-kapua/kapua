@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2016, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -15,6 +15,7 @@ package org.eclipse.kapua.service.authentication;
 import org.eclipse.kapua.KapuaException;
 import org.eclipse.kapua.service.KapuaService;
 import org.eclipse.kapua.service.authentication.token.AccessToken;
+import org.eclipse.kapua.service.authentication.token.AccessTokenService;
 import org.eclipse.kapua.service.authentication.token.LoginInfo;
 
 /**
@@ -23,7 +24,6 @@ import org.eclipse.kapua.service.authentication.token.LoginInfo;
  * @since 1.0.0
  */
 public interface AuthenticationService extends KapuaService {
-    // Session
 
     /**
      * Logins the provided {@link LoginCredentials}.
@@ -73,6 +73,17 @@ public interface AuthenticationService extends KapuaService {
     void verifyCredentials(LoginCredentials loginCredentials) throws KapuaException;
 
     /**
+     * Verifies the given {@link SessionCredentials}.
+     * <p>
+     * This does not establish a KapuaSession
+     *
+     * @param sessionCredentials The {@link SessionCredentials} to validate.
+     * @throws KapuaException
+     * @since 2.1.0
+     */
+    void verifyCredentials(SessionCredentials sessionCredentials) throws KapuaException;
+
+    /**
      * Checks if there is a session that is authenticated.
      *
      * @return {@code true} if session is authenticated, {@code false} otherwise.
@@ -99,7 +110,6 @@ public interface AuthenticationService extends KapuaService {
      * @since 1.0.0
      */
     void logout() throws KapuaException;
-    // Access token
 
     /**
      * Gets the {@link AccessToken} identified by its {@link AccessToken#getTokenId()}.
@@ -109,7 +119,9 @@ public interface AuthenticationService extends KapuaService {
      * @return The found {@link AccessToken} or {@code null} if not present.
      * @throws KapuaException if the provided tokenId (JWT) is not valid in its header or payload content
      * @since 1.0.0
+     * @deprecated Since 2.1.0. It has been moved to {@link AccessTokenService#findByJwt(String)}
      */
+    @Deprecated
     AccessToken findAccessToken(String tokenId) throws KapuaException;
 
     /**
@@ -120,7 +132,9 @@ public interface AuthenticationService extends KapuaService {
      * @return A new {@link AccessToken}.
      * @throws KapuaException
      * @since 1.0.0
+     * @deprecated Since 2.1.0. Moved to {@link AccessTokenService#refreshAccessToken(String, String)}
      */
+    @Deprecated
     AccessToken refreshAccessToken(String tokenId, String refreshToken) throws KapuaException;
 
     /**

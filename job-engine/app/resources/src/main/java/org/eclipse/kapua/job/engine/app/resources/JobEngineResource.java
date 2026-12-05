@@ -51,6 +51,7 @@ public class JobEngineResource {
 
     @POST
     @Path("is-running/{scopeId}")
+    @Consumes({MediaType.APPLICATION_XML})
     public IsJobRunningMultipleResponse isRunning(@PathParam("scopeId") KapuaId scopeId, MultipleJobIdRequest jobIds) throws KapuaException {
         return new IsJobRunningMultipleResponse(jobEngineService.isRunning(scopeId, jobIds.getJobIds()));
     }
@@ -69,7 +70,7 @@ public class JobEngineResource {
 
     @POST
     @Path("start-with-options/{scopeId}/{jobId}")
-    @Consumes({MediaType.APPLICATION_JSON})
+    @Consumes({MediaType.APPLICATION_XML})
     public void startJob(@PathParam("scopeId") KapuaId scopeId, @PathParam("jobId") KapuaId jobId, JobStartOptions jobStartOptions) throws KapuaException {
         jobEngineService.startJob(scopeId, jobId, jobStartOptions);
     }

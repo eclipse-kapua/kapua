@@ -21,12 +21,12 @@ import org.eclipse.kapua.service.datastore.internal.mediator.MessageInfo;
 import org.eclipse.kapua.service.datastore.model.DatastoreMessage;
 import org.eclipse.kapua.service.datastore.model.MessageListResult;
 import org.eclipse.kapua.service.datastore.model.query.MessageQuery;
-import org.eclipse.kapua.service.elasticsearch.client.exception.ClientException;
+import org.eclipse.kapua.service.storeengine.client.exception.ClientException;
 import org.eclipse.kapua.service.storable.exception.MappingException;
 import org.eclipse.kapua.service.storable.model.id.StorableId;
 
 public interface MessageStoreFacade {
-    StorableId store(KapuaMessage<?, ?> message, String messageId, boolean newInsert)
+    StorableId store(KapuaMessage<?, ?> message, String messageId)
             throws KapuaIllegalArgumentException,
             DatastoreDisabledException,
             ConfigurationException,

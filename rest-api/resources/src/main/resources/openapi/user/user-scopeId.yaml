@@ -20,6 +20,16 @@ paths:
       operationId: userList
       parameters:
         - $ref: '../openapi.yaml#/components/parameters/scopeId'
+        - name: groupId
+          in: query
+          description: The Group id to filter results
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/kapuaId'
+        - name: tagId
+          in: query
+          description: The Tag id to filter results
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/kapuaId'
         - name: name
           in: query
           description: The user name to filter results

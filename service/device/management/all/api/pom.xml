@@ -23,6 +23,7 @@
     </parent>
 
     <artifactId>kapua-device-management-all-api</artifactId>
+    <name>${project.artifactId}</name>
 
     <dependencies>
         <dependency>
@@ -64,6 +65,10 @@
         <dependency>
             <groupId>org.eclipse.kapua</groupId>
             <artifactId>kapua-device-management-request-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.eclipse.kapua</groupId>
+            <artifactId>kapua-device-management-wires-api</artifactId>
         </dependency>
     </dependencies>
 

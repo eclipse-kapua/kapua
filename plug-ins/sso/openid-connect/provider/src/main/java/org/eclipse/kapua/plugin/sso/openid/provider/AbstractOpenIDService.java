@@ -19,8 +19,13 @@ import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.utils.URIBuilder;
 import org.apache.http.client.utils.URLEncodedUtils;
 import org.apache.http.message.BasicNameValuePair;
+import org.eclipse.kapua.KapuaException;
 import org.eclipse.kapua.commons.util.log.ConfigurationPrinter;
+import org.eclipse.kapua.model.config.metatype.EmptyTocd;
+import org.eclipse.kapua.model.config.metatype.KapuaTocd;
+import org.eclipse.kapua.model.id.KapuaId;
 import org.eclipse.kapua.plugin.sso.openid.OpenIDService;
+import org.eclipse.kapua.plugin.sso.openid.SSOData;
 import org.eclipse.kapua.plugin.sso.openid.exception.OpenIDException;
 import org.eclipse.kapua.plugin.sso.openid.exception.OpenIDIllegalArgumentException;
 import org.eclipse.kapua.plugin.sso.openid.exception.OpenIDTokenException;
@@ -47,6 +52,7 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -60,6 +66,7 @@ public abstract class AbstractOpenIDService implements OpenIDService {
 
     private static final String HIDDEN_SECRET = "****";
     private static final List<String> SECRET_TOKENS = Arrays.asList("access_token", "id_token", "refresh_token");
+    private final KapuaTocd emptyTocd = new EmptyTocd(OpenIDService.class.getName(), OpenIDService.class.getSimpleName());
 
     protected OpenIDSetting openIDSettings;
 
@@ -131,6 +138,14 @@ public abstract class AbstractOpenIDService implements OpenIDService {
      */
     protected String getClientSecret() {
         return openIDSettings.getString(OpenIDSettingKeys.SSO_OPENID_CLIENT_SECRET);
+    }
+
+    public SSOData retrieveSSODataForAccount(KapuaId accountId) throws KapuaException {
+        return null; //TODO: maybe return a better "empty" value...method should return an optional optimally
+    }
+
+    public boolean isBrokeringEnabledForAccount(KapuaId accountId) throws KapuaException {
+        return openIDSettings.getBoolean(OpenIDSettingKeys.SSO_OPENID_BROKERING_ENABLED, false);
     }
 
     @Override
@@ -223,14 +238,16 @@ public abstract class AbstractOpenIDService implements OpenIDService {
     public JsonObject getTokens(final String authCode, final URI redirectUri) throws OpenIDTokenException {
         // FIXME: switch to HttpClient implementation: better performance and connection caching
 
+        URL url = null;
+        HttpURLConnection urlConnection = null;
+        List<NameValuePair> parameters = new ArrayList<>();
         try {
-            URL url = new URL(getTokenUri());
+            url = new URL(getTokenUri());
 
-            HttpURLConnection urlConnection = (HttpURLConnection) url.openConnection();
+            urlConnection = (HttpURLConnection) url.openConnection();
             urlConnection.setRequestMethod("POST");
             urlConnection.setRequestProperty(HttpHeaders.CONTENT_TYPE, URLEncodedUtils.CONTENT_TYPE);
 
-            List<NameValuePair> parameters = new ArrayList<>();
             parameters.add(new BasicNameValuePair("grant_type", "authorization_code"));
             parameters.add(new BasicNameValuePair("code", authCode));
             parameters.add(new BasicNameValuePair("client_id", getClientId()));
@@ -251,7 +268,10 @@ public abstract class AbstractOpenIDService implements OpenIDService {
             }
 
             // parse result
-            try (InputStream stream = urlConnection.getInputStream(); JsonReader jsonReader = Json.createReader(stream)) {
+            try (
+                InputStream stream = urlConnection.getInputStream();
+                JsonReader jsonReader = Json.createReader(stream)
+            ) {
                 JsonObject result = jsonReader.readObject();
                 LOG.debug("Successfully obtained tokens.");
 
@@ -261,18 +281,23 @@ public abstract class AbstractOpenIDService implements OpenIDService {
             }
         } catch (OpenIDException se) {
             LOG.error("Error while retrieving the String of the token API endpoint {}", se.getLocalizedMessage(), se);
+            logError(url, urlConnection, parameters, se.getLocalizedMessage());
             throw new OpenIDTokenException(se);
         } catch (MalformedURLException mue) {
             LOG.error("Malformed token API endpoint URL {}", mue.getLocalizedMessage(), mue);
+            logError(url, urlConnection, parameters, mue.getLocalizedMessage());
             throw new OpenIDTokenException(mue);
         } catch (ProtocolException pe) {
             LOG.error("Wrong HTTP request method {}", pe.getLocalizedMessage(), pe);
+            logError(url, urlConnection, parameters, pe.getLocalizedMessage());
             throw new OpenIDTokenException(pe);
         } catch (UnsupportedEncodingException uee) {
             LOG.error("Unsupported HTTP request default encoding {}", uee.getLocalizedMessage(), uee);
+            logError(url, urlConnection, parameters, uee.getLocalizedMessage());
             throw new OpenIDTokenException(uee);
         } catch (IOException ioe) {
             LOG.error("Error while getting the tokens {}", ioe.getLocalizedMessage(), ioe);
+            logError(url, urlConnection, parameters, ioe.getLocalizedMessage());
             throw new OpenIDTokenException(ioe);
         }
     }
@@ -282,15 +307,22 @@ public abstract class AbstractOpenIDService implements OpenIDService {
      */
     @Override
     public JsonObject getUserInfo(final String accessToken) throws OpenIDTokenException {
-        try {
-            URL url = new URL(getUserInfoUri());
 
-            HttpURLConnection urlConnection = (HttpURLConnection) url.openConnection();
+        URL url = null;
+        HttpURLConnection urlConnection = null;
+        List<NameValuePair> parameters = new ArrayList<>();
+        try {
+            url = new URL(getUserInfoUri());
+
+            urlConnection = (HttpURLConnection) url.openConnection();
             urlConnection.setRequestMethod("GET");
             urlConnection.setRequestProperty(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
 
             // parse result
-            try (InputStream stream = urlConnection.getInputStream(); JsonReader jsonReader = Json.createReader(stream)) {
+            try (
+                InputStream stream = urlConnection.getInputStream();
+                JsonReader jsonReader = Json.createReader(stream)
+            ) {
                 JsonObject result = jsonReader.readObject();
                 LOG.debug("Successfully obtained userInfo.");
 
@@ -300,23 +332,28 @@ public abstract class AbstractOpenIDService implements OpenIDService {
             }
         } catch (OpenIDException se) {
             LOG.error("Error while retrieving the String of the token API endpoint {}", se.getLocalizedMessage(), se);
+            logError(url, urlConnection, parameters, se.getLocalizedMessage());
             throw new OpenIDTokenException(se);
         } catch (MalformedURLException mue) {
             LOG.error("Malformed token API endpoint URL {}", mue.getLocalizedMessage(), mue);
+            logError(url, urlConnection, parameters, mue.getLocalizedMessage());
             throw new OpenIDTokenException(mue);
         } catch (ProtocolException pe) {
             LOG.error("Wrong HTTP request method {}", pe.getLocalizedMessage(), pe);
+            logError(url, urlConnection, parameters, pe.getLocalizedMessage());
             throw new OpenIDTokenException(pe);
         } catch (UnsupportedEncodingException uee) {
             LOG.error("Unsupported HTTP request default encoding {}", uee.getLocalizedMessage(), uee);
+            logError(url, urlConnection, parameters, uee.getLocalizedMessage());
             throw new OpenIDTokenException(uee);
         } catch (IOException ioe) {
             LOG.error("Error while getting the tokens {}", ioe.getLocalizedMessage(), ioe);
+            logError(url, urlConnection, parameters, ioe.getLocalizedMessage());
             throw new OpenIDTokenException(ioe);
         }
     }
 
-    private void logRequest(URL url, HttpURLConnection urlConnection, List<NameValuePair> parameters, JsonObject result) throws IOException {
+    private void logRequest(URL url, HttpURLConnection urlConnection, List<NameValuePair> parameters, JsonObject result) {
         // Log operation details
         ConfigurationPrinter reqLogger =
                 ConfigurationPrinter
@@ -335,7 +372,15 @@ public abstract class AbstractOpenIDService implements OpenIDService {
                             parameter.getValue());
         }
         reqLogger.closeSection();
-        reqLogger.addParameter("Response code", urlConnection.getResponseCode());
+
+        try {
+            reqLogger.addParameter("Response code", urlConnection.getResponseCode());
+        }
+        catch (IOException ioException) {
+            LOG.warn("Error while obtaining the HTTP response code to be logged in the SSO Provider log request. ");
+            reqLogger.addParameter("Response code", "Unavailable");
+        }
+
         reqLogger.openSection("Response body:");
         for (Map.Entry<String, JsonValue> entry : result.entrySet()) {
             reqLogger.addParameter(
@@ -347,6 +392,55 @@ public abstract class AbstractOpenIDService implements OpenIDService {
         }
 
         reqLogger.printLog();
+    }
+
+    private void logError(URL url, HttpURLConnection urlConnection, List<NameValuePair> parameters, String errorMessage) {
+        // Log operation details
+        ConfigurationPrinter reqLogger =
+                ConfigurationPrinter
+                        .create()
+                        .withLogger(LOG)
+                        .withLogLevel(ConfigurationPrinter.LogLevel.ERROR)
+                        .withTitle("OpenID HTTP request");
+        reqLogger.addParameter("URL", url);
+        reqLogger.addParameter("HTTP request method", urlConnection != null ? urlConnection.getRequestMethod() : "N/A");
+        reqLogger.openSection("Parameters:");
+        for (NameValuePair parameter : parameters) {
+            reqLogger.addParameter(
+                    parameter.getName(),
+                    (parameter.getName().equals("code") || parameter.getName().equals("client_secret")) ?
+                            HIDDEN_SECRET :
+                            parameter.getValue());
+        }
+        reqLogger.closeSection();
+
+        try {
+            reqLogger.addParameter("Response code", urlConnection != null ? urlConnection.getResponseCode() : "N/A");
+        }
+        catch (IOException ioException) {
+            LOG.warn("Error while obtaining the HTTP response code to be logged in the SSO Provider log request. ");
+            reqLogger.addParameter("Response code", "N/A");
+        }
+
+        reqLogger.addParameter("Error message", errorMessage);
+
+        reqLogger.printLog();
+    }
+
+    //Default implementation for KapuaConfigurableService methods
+    @Override
+    public KapuaTocd getConfigMetadata(KapuaId scopeId) throws KapuaException {
+        return emptyTocd;
+    }
+
+    @Override
+    public Map<String, Object> getConfigValues(KapuaId scopeId) throws KapuaException {
+        return Collections.emptyMap();
+    }
+
+    @Override
+    public void setConfigValues(KapuaId scopeId, KapuaId parentId, Map<String, Object> values) throws KapuaException {
+        throw new UnsupportedOperationException();
     }
 
 }

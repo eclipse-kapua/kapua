@@ -12,14 +12,20 @@
  *******************************************************************************/
 package org.eclipse.kapua.service.certificate.internal;
 
-import com.google.common.base.Strings;
-import com.google.common.collect.Sets;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
 import org.eclipse.kapua.KapuaException;
-import org.eclipse.kapua.commons.configuration.metatype.EmptyTocd;
 import org.eclipse.kapua.commons.model.domains.Domains;
 import org.eclipse.kapua.commons.security.KapuaSecurityUtils;
 import org.eclipse.kapua.commons.util.ArgumentValidator;
 import org.eclipse.kapua.commons.util.KapuaFileUtils;
+import org.eclipse.kapua.model.config.metatype.EmptyTocd;
 import org.eclipse.kapua.model.config.metatype.KapuaTocd;
 import org.eclipse.kapua.model.domain.Actions;
 import org.eclipse.kapua.model.id.KapuaId;
@@ -43,12 +49,8 @@ import org.eclipse.kapua.service.certificate.util.CertificateUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.inject.Inject;
-import javax.inject.Singleton;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import com.google.common.base.Strings;
+import com.google.common.collect.Sets;
 
 @Singleton
 public class CertificateServiceImpl implements CertificateService {
@@ -64,12 +66,17 @@ public class CertificateServiceImpl implements CertificateService {
     private KapuaTocd emptyTocd;
 
     @Inject
-    public CertificateServiceImpl(AuthorizationService authorizationService, PermissionFactory permissionFactory, CertificateFactory certificateFactory,
-                                  KapuaCertificateSetting kapuaCertificateSetting) throws KapuaException {
+    public CertificateServiceImpl(
+        AuthorizationService authorizationService,
+        PermissionFactory permissionFactory,
+        CertificateFactory certificateFactory,
+        KapuaCertificateSetting kapuaCertificateSetting
+    ) throws KapuaException {
         this.authorizationService = authorizationService;
         this.permissionFactory = permissionFactory;
         this.certificateFactory = certificateFactory;
         this.kapuaCertificateSetting = kapuaCertificateSetting;
+
         KapuaSecurityUtils.doPrivileged(() -> {
             String privateKeyPath = kapuaCertificateSetting.getString(KapuaCertificateSettingKeys.CERTIFICATE_JWT_PRIVATE_KEY);
             String certificatePath = kapuaCertificateSetting.getString(KapuaCertificateSettingKeys.CERTIFICATE_JWT_CERTIFICATE);
@@ -84,7 +91,6 @@ public class CertificateServiceImpl implements CertificateService {
         });
 
         emptyTocd = new EmptyTocd(CertificateService.class.getName(), CertificateService.class.getSimpleName());
-
     }
 
     @Override

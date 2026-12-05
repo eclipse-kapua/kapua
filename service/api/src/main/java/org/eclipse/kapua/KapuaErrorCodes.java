@@ -136,8 +136,23 @@ public enum KapuaErrorCodes implements KapuaErrorCode {
     SERVICE_DISABLED,
 
     /**
+     * @see org.eclipse.kapua.exception.KapuaFeatureDisabledException
+     *
+     * @since 2.1.0
+     */
+    FEATURE_DISABLED,
+
+    /**
      * Some parsing failed for some reason
      * @since 2.0.0
      */
-    PARSING_ERROR
+    PARSING_ERROR,
+
+    /**
+     * Sql integrity has been violated for some reason
+     * @since 2.0.0
+     */
+    DATASTORE_INTEGRITY_VIOLATION
+
+
 }

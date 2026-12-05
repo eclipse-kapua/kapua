@@ -20,14 +20,19 @@ paths:
       operationId: deviceList
       parameters:
         - $ref: '../openapi.yaml#/components/parameters/scopeId'
-        - name: tagId
+        - name: groupId
           in: query
-          description: The tag id to filter results
+          description: The Group id to filter results
           schema:
             $ref: '../openapi.yaml#/components/schemas/kapuaId'
-        - $ref: './device.yaml#/components/parameters/clientId'
-        - $ref: '../deviceConnection/deviceConnection.yaml#/components/parameters/connectionStatus'
-        - $ref: './device.yaml#/components/parameters/fetchAttributes'
+        - name: tagId
+          in: query
+          description: The Tag id to filter results
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/kapuaId'
+        - $ref: '../openapi.yaml#/components/parameters/clientId'
+        - $ref: '../openapi.yaml#/components/parameters/connectionStatus'
+        - $ref: '../openapi.yaml#/components/parameters/fetchAttributes'
         - $ref: '../openapi.yaml#/components/parameters/askTotalCount'
         - $ref: '../openapi.yaml#/components/parameters/sortParam'
         - name: sortDir

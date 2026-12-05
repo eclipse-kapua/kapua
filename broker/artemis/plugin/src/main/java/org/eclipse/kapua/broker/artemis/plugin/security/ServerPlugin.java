@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2019, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2019, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -16,7 +16,7 @@ import java.util.Base64;
 import java.util.Map;
 
 import org.apache.activemq.artemis.api.core.ActiveMQException;
-import org.apache.activemq.artemis.api.core.ActiveMQExceptionType;
+import org.apache.activemq.artemis.api.core.ActiveMQSecurityException;
 import org.apache.activemq.artemis.api.core.Message;
 import org.apache.activemq.artemis.core.remoting.FailureListener;
 import org.apache.activemq.artemis.core.server.ActiveMQServer;
@@ -27,31 +27,24 @@ import org.apache.activemq.artemis.core.transaction.Transaction;
 import org.apache.activemq.artemis.spi.core.protocol.RemotingConnection;
 import org.apache.activemq.artemis.utils.critical.CriticalComponent;
 import org.apache.commons.lang3.SerializationUtils;
+import org.eclipse.kapua.KapuaRuntimeException;
 import org.eclipse.kapua.broker.artemis.plugin.security.connector.AcceptorHandler;
+import org.eclipse.kapua.broker.artemis.plugin.security.context.SecurityContext.LockType;
 import org.eclipse.kapua.broker.artemis.plugin.security.event.BrokerEvent;
 import org.eclipse.kapua.broker.artemis.plugin.security.event.BrokerEvent.EventType;
-import org.eclipse.kapua.broker.artemis.plugin.security.event.BrokerEventHandler;
 import org.eclipse.kapua.broker.artemis.plugin.security.metric.LoginMetric;
 import org.eclipse.kapua.broker.artemis.plugin.security.metric.PublishMetric;
 import org.eclipse.kapua.broker.artemis.plugin.security.metric.SubscribeMetric;
 import org.eclipse.kapua.broker.artemis.plugin.security.setting.BrokerSetting;
 import org.eclipse.kapua.broker.artemis.plugin.security.setting.BrokerSettingKey;
-import org.eclipse.kapua.client.security.AuthErrorCodes;
-import org.eclipse.kapua.client.security.KapuaIllegalDeviceStateException;
-import org.eclipse.kapua.client.security.ServiceClient.SecurityAction;
-import org.eclipse.kapua.client.security.bean.AuthRequest;
 import org.eclipse.kapua.client.security.context.SessionContext;
 import org.eclipse.kapua.client.security.context.Utils;
 import org.eclipse.kapua.commons.core.ServiceModuleBundle;
-import org.eclipse.kapua.commons.metric.CommonsMetric;
-import org.eclipse.kapua.commons.setting.system.SystemSetting;
-import org.eclipse.kapua.commons.setting.system.SystemSettingKey;
 import org.eclipse.kapua.commons.util.KapuaDateUtils;
+import org.eclipse.kapua.commons.util.ThrowingRunnable;
 import org.eclipse.kapua.event.ServiceEvent;
 import org.eclipse.kapua.locator.KapuaLocator;
 import org.eclipse.kapua.model.id.KapuaId;
-import org.eclipse.kapua.service.authentication.exception.KapuaAuthenticationErrorCodes;
-import org.eclipse.kapua.service.authentication.exception.KapuaAuthenticationException;
 import org.eclipse.kapua.service.client.message.MessageConstants;
 import org.eclipse.kapua.service.device.connection.listener.DeviceConnectionEventListenerService;
 import org.eclipse.kapua.service.device.registry.connection.DeviceConnection;
@@ -78,23 +71,20 @@ public class ServerPlugin implements ActiveMQServerPlugin {
         DESTROY
     }
 
-    public static enum MessageType {
+    public static final String MESSAGE_TYPE_CONTROL = "CTR";
+    public static final String MESSAGE_TYPE_TELEMETRY = "TEL";
+    public static final String MESSAGE_TYPE_SYSTEM = "SYS";
+    public static final String MESSAGE_TYPE_DLQ = "DLQ";
+    public static final String MESSAGE_TYPE_NO_ADDRESS = "NAD";//shouldn't happen
+    public static final String MESSAGE_TYPE_UNKNOWN = "UNK";
+    public static final String MESSAGE_TYPE_NOTIFICATION = "NTF";
 
-        Broker("BRK"),
-        Control("CTR"),
-        Telemetry("TEL"),
-        System("SYS");
-
-        private String asUrl;
-
-        MessageType(String asUrl) {
-            this.asUrl = asUrl;
-        }
-
-        public String getAsUrl() {
-            return asUrl;
-        }
-    }
+    //standard address, if customized please change it
+    public static final String PREFIX_MESSAGE_TYPE_NOTIFICATION = "activemq.notifications";
+    //TODO get from configuration
+    public static final String PREFIX_MESSAGE_TYPE_DLQ = "$DLQ/";
+    public static final String PREFIX_MESSAGE_TYPE_SYSTEM = "$SYS/";
+    public static final String PREFIX_MESSAGE_TYPE_CONTROL = "$EDC/";
 
     /**
      * publish message size threshold for printing message information
@@ -107,10 +97,10 @@ public class ServerPlugin implements ActiveMQServerPlugin {
     private final BrokerSetting brokerSetting;
     private final PluginUtility pluginUtility;
 
-    protected BrokerEventHandler brokerEventHandler;
     protected AcceptorHandler acceptorHandler;
     protected String version;
     protected ServerContext serverContext;
+    protected ServiceModuleBundle app;
 
     protected DeviceConnectionEventListenerService deviceConnectionEventListenerService;
 
@@ -124,17 +114,16 @@ public class ServerPlugin implements ActiveMQServerPlugin {
         this.publishInfoMessageSizeLimit = brokerSetting.getInt(BrokerSettingKey.PUBLISHED_MESSAGE_SIZE_LOG_THRESHOLD, DEFAULT_PUBLISHED_MESSAGE_SIZE_LOG_THRESHOLD);
         serverContext = kapuaLocator.getComponent(ServerContext.class);
         deviceConnectionEventListenerService = kapuaLocator.getComponent(DeviceConnectionEventListenerService.class);
-        brokerEventHandler = new BrokerEventHandler(kapuaLocator.getComponent(CommonsMetric.class));
-        brokerEventHandler.registerConsumer((brokerEvent) -> disconnectClient(brokerEvent));
-        brokerEventHandler.start();
     }
 
     @Override
     public void registered(ActiveMQServer server) {
         logger.info("registering plugin {}...", this.getClass().getName());
         try {
-            String clusterName = SystemSetting.getInstance().getString(SystemSettingKey.CLUSTER_NAME);
             serverContext.init(server);
+            //metricsSecurityPlugin (singleton) initialized by serverContext.init(server)
+            serverContext.getBrokerEventHandler().registerConsumer((brokerEvent) -> disconnectClient(brokerEvent));
+            serverContext.getBrokerEventHandler().start();
             acceptorHandler = new AcceptorHandler(server,
                     brokerSetting.getMap(String.class, BrokerSettingKey.ACCEPTORS));
             //init activateCallback to handle acceptor initialization instead of calling it from here
@@ -143,7 +132,7 @@ public class ServerPlugin implements ActiveMQServerPlugin {
             deviceConnectionEventListenerService.addReceiver(serviceEvent -> processDeviceConnectionEvent(serviceEvent));
 
             // Setup service events
-            ServiceModuleBundle app = KapuaLocator.getInstance().getComponent(ServiceModuleBundle.class);
+            app = KapuaLocator.getInstance().getComponent(ServiceModuleBundle.class);
             app.startup();
         } catch (Exception e) {
             logger.error("Error while initializing {} plugin: {}", this.getClass().getName(), e.getMessage(), e);
@@ -156,11 +145,8 @@ public class ServerPlugin implements ActiveMQServerPlugin {
     public void unregistered(ActiveMQServer server) {
         logger.info("Unregistering plugin {}...", this.getClass().getName());
         ActiveMQServerPlugin.super.unregistered(server);
-        try {
-            serverContext.shutdown(server);
-        } catch (Exception e) {
-            logger.error("Error while stopping {} plugin: {}", this.getClass().getName(), e.getMessage(), e);
-        }
+        exec("Cannot stop ServiceModuleBundles", app, () -> app.shutdown());
+        exec("Cannot shutdown serverContext", serverContext, () -> serverContext.shutdown(server));
         logger.info("Unregistering plugin {}... DONE", this.getClass().getName());
     }
 
@@ -176,17 +162,31 @@ public class ServerPlugin implements ActiveMQServerPlugin {
      */
     @Override
     public void afterCreateConnection(RemotingConnection connection) throws ActiveMQException {
-        connection.addCloseListener(() -> cleanUpConnectionData(connection, Failure.CLOSED));
+        connection.addCloseListener(() -> {
+            try {
+                cleanUpConnectionData(connection, Failure.CLOSED);
+            } catch (Exception e) {
+                //shouldn't happen so log it and throw runtime?
+                logger.error("Cleaning up connection data error!", e);
+                throw KapuaRuntimeException.internalError(e);
+            }
+        });
         connection.addFailureListener(new FailureListener() {
 
             @Override
             public void connectionFailed(ActiveMQException exception, boolean failedOver, String scaleDownTargetNodeID) {
-                cleanUpConnectionData(connection, Failure.FAILED, exception);
+                serverContext.cleanUpConnectionData(
+                        logger, loginMetric,
+                        pluginUtility.getConnectionId(connection), pluginUtility.isInternal(connection),
+                        Failure.FAILED, exception);
             }
 
             @Override
             public void connectionFailed(ActiveMQException exception, boolean failedOver) {
-                cleanUpConnectionData(connection, Failure.FAILED, exception);
+                serverContext.cleanUpConnectionData(
+                        logger, loginMetric,
+                        pluginUtility.getConnectionId(connection), pluginUtility.isInternal(connection),
+                        Failure.FAILED, exception);
             }
         });
         ActiveMQServerPlugin.super.afterCreateConnection(connection);
@@ -198,7 +198,13 @@ public class ServerPlugin implements ActiveMQServerPlugin {
     @Override
     public void afterDestroyConnection(RemotingConnection connection) throws ActiveMQException {
         ActiveMQServerPlugin.super.afterDestroyConnection(connection);
-        cleanUpConnectionData(connection, Failure.DESTROY);
+        try {
+            cleanUpConnectionData(connection, Failure.DESTROY);
+        } catch (Exception e) {
+            //shouldn't happen so log it and throw runtime?
+            logger.error("Cleaning up connection data error!", e);
+            throw KapuaRuntimeException.internalError(e);
+        }
     }
 
     /**
@@ -225,40 +231,44 @@ public class ServerPlugin implements ActiveMQServerPlugin {
         try {
             String address = message.getAddress();
             int messageSize = message.getEncodeSize();
-            SessionContext sessionContext = serverContext.getSecurityContext().getSessionContextWithCacheFallback(pluginUtility.getConnectionId(session.getRemotingConnection()));
-            logger.debug("Publishing message on address {} from clientId: {} - clientIp: {}", address, sessionContext.getClientId(), sessionContext.getClientIp());
-            message.putStringProperty(MessageConstants.HEADER_KAPUA_CLIENT_ID, sessionContext.getClientId());
-            message.putStringProperty(MessageConstants.HEADER_KAPUA_CONNECTOR_NAME, sessionContext.getConnectorName());
-            message.putStringProperty(MessageConstants.HEADER_KAPUA_SESSION, Base64.getEncoder().encodeToString(SerializationUtils.serialize(sessionContext.getKapuaSession())));
-            message.putLongProperty(MessageConstants.HEADER_KAPUA_RECEIVED_TIMESTAMP, KapuaDateUtils.getKapuaSysDate().getEpochSecond());
-            message.putStringProperty(MessageConstants.HEADER_KAPUA_MESSAGE_TYPE, getMessgeType(address));
-            message.putStringProperty(MessageConstants.HEADER_KAPUA_ACCOUNT_NAME, sessionContext.getAccountName());
-            if (!sessionContext.isInternal()) {
-                if (isLwt(address)) {
-                    //handle the missing message case
-                    logger.info("Detected missing message for client {}... Flag session to tell disconnector to avoid disconnect event sending", sessionContext.getClientId());
-                    sessionContext.setMissing(true);
-                }
-                // FIX #164
-                message.putStringProperty(MessageConstants.HEADER_KAPUA_CONNECTION_ID, Base64.getEncoder().encodeToString(SerializationUtils.serialize(sessionContext.getKapuaConnectionId())));
-                message.putBooleanProperty(MessageConstants.HEADER_KAPUA_BROKER_CONTEXT, false);
-                if (publishInfoMessageSizeLimit < messageSize) {
-                    logger.info("Published message size over threshold. size: {} - destination: {} - account id: {} - username: {} - clientId: {}",
-                            messageSize, address, sessionContext.getAccountName(), sessionContext.getUsername(), sessionContext.getClientId());
-                }
-                publishMetric.getMessageSizeAllowed().update(messageSize);
-            } else {
-                if (publishInfoMessageSizeLimit < messageSize) {
-                    logger.info("Published message size over threshold. size: {} - destination: {}",
-                            messageSize, address);
-                }
-                message.putBooleanProperty(MessageConstants.HEADER_KAPUA_BROKER_CONTEXT, true);
-                publishMetric.getMessageSizeAllowedInternal().update(messageSize);
+            SessionContext sessionContext;
+            try {
+                sessionContext = serverContext.getSecurityContext().getSessionContextWithCacheFallback(pluginUtility.getConnectionId(session.getRemotingConnection()));
+            } catch (Exception e) {
+                //do not disclose internals so throw generic security exception
+                //anyway this exception shouldn't occur
+                throw new ActiveMQSecurityException("Operation not allowed");
             }
-            message.putStringProperty(MessageConstants.PROPERTY_ORIGINAL_TOPIC, address);
-            serverContext.getAddressAccessTracker().update(address);
-            logger.debug("Published message on address {} from clientId: {} - clientIp: {}", address, sessionContext.getClientId(), sessionContext.getClientIp());
-            ActiveMQServerPlugin.super.beforeSend(session, tx, message, direct, noAutoCreateQueue);
+            if (sessionContext!=null) {
+                logger.debug("Publishing message on address {} from clientId: {} - clientIp: {}", address, sessionContext.getClientId(), sessionContext.getClientIp());
+                if (!sessionContext.isInternal()) {
+                    if (isLwt(address)) {
+                        //handle the missing message case
+                        logger.info("Detected missing message for client {}... Flag session to tell disconnector to avoid disconnect event sending", sessionContext.getClientId());
+                        sessionContext.setMissing(true);
+                    }
+                    if (publishInfoMessageSizeLimit < messageSize) {
+                        logger.info("Published message size over threshold. size: {} - destination: {} - account id: {} - username: {} - clientId: {}",
+                                messageSize, address, sessionContext.getAccountName(), sessionContext.getUsername(), sessionContext.getClientId());
+                    }
+                    fillAdditionalMessageProperties(message, sessionContext, address, false);
+                    publishMetric.getMessageSizeAllowed().update(messageSize);
+                } else {
+                    if (publishInfoMessageSizeLimit < messageSize) {
+                        logger.info("Published message size over threshold. size: {} - destination: {}",
+                                messageSize, address);
+                    }
+                    fillAdditionalMessageProperties(message, sessionContext, address, true);
+                    publishMetric.getMessageSizeAllowedInternal().update(messageSize);
+                }
+                serverContext.getAddressAccessTracker().update(address);
+                logger.debug("Published message on address {} from clientId: {} - clientIp: {}", address, sessionContext.getClientId(), sessionContext.getClientIp());
+                ActiveMQServerPlugin.super.beforeSend(session, tx, message, direct, noAutoCreateQueue);
+            }
+            else {
+                logger.warn("### session context null for remoting connection {} and connection id {}", session.getRemotingConnection(), pluginUtility.getConnectionId(session.getRemotingConnection()));
+                throw new ActiveMQSecurityException("Operation not allowed");
+            }
         } finally {
             sendContext.stop();
         }
@@ -268,21 +278,51 @@ public class ServerPlugin implements ActiveMQServerPlugin {
         return originalTopic != null && originalTopic.endsWith(MISSING_TOPIC_SUFFIX);
     }
 
-    private String getMessgeType(String address) {
+    protected void fillAdditionalMessageProperties(Message message, SessionContext sessionContext, String address, boolean kapuaBrokerContext) {
+        message.putStringProperty(MessageConstants.HEADER_KAPUA_CLIENT_ID, sessionContext.getClientId());
+        message.putStringProperty(MessageConstants.HEADER_KAPUA_CONNECTOR_NAME, sessionContext.getConnectorName());
+        message.putStringProperty(MessageConstants.HEADER_KAPUA_SESSION, Base64.getEncoder().encodeToString(SerializationUtils.serialize(sessionContext.getKapuaSession())));
+        message.putLongProperty(MessageConstants.HEADER_KAPUA_RECEIVED_TIMESTAMP, KapuaDateUtils.getKapuaSysDate().toEpochMilli());
+        message.putStringProperty(MessageConstants.HEADER_KAPUA_MESSAGE_TYPE, getMessageType(address));
+        message.putStringProperty(MessageConstants.PROPERTY_ORIGINAL_TOPIC, address);
+        message.putBooleanProperty(MessageConstants.HEADER_KAPUA_BROKER_CONTEXT, kapuaBrokerContext);
+        // FIX #164
+        if (sessionContext.getKapuaConnectionId()==null) {
+            message.putStringProperty(MessageConstants.HEADER_KAPUA_CONNECTION_ID, Base64.getEncoder().encodeToString(SerializationUtils.serialize(KapuaId.ANY)));
+        }
+        else {
+            message.putStringProperty(MessageConstants.HEADER_KAPUA_CONNECTION_ID, Base64.getEncoder().encodeToString(SerializationUtils.serialize(sessionContext.getKapuaConnectionId())));
+        }
+    }
+
+    protected String getMessageType(String address) {
         if (address != null) {
-            if (address.startsWith("active")) {
-                return MessageType.Broker.getAsUrl();
-            } else if (address.startsWith("$")) {
-                if (address.startsWith("$SYS")) {
-                    return MessageType.System.getAsUrl();
-                } else {
-                    return MessageType.Control.getAsUrl();
+            if (address.startsWith("$")) {
+                if (address.startsWith(PREFIX_MESSAGE_TYPE_SYSTEM)) {
+                    if (address.startsWith(PREFIX_MESSAGE_TYPE_DLQ)) {
+                        return MESSAGE_TYPE_DLQ;
+                    }
+                    else {
+                        return MESSAGE_TYPE_SYSTEM;
+                    }
                 }
-            } else {
-                return MessageType.Telemetry.getAsUrl();
+                else if (address.startsWith(PREFIX_MESSAGE_TYPE_CONTROL)) {
+                    return MESSAGE_TYPE_CONTROL;
+                }
+                else {
+                    return MESSAGE_TYPE_UNKNOWN;
+                }
+            }
+            //the plugin shouldn't receive notifications messages but to be safe
+            else if (address.startsWith(PREFIX_MESSAGE_TYPE_NOTIFICATION)) {
+                return MESSAGE_TYPE_NOTIFICATION;
+            }
+            else {
+                return MESSAGE_TYPE_TELEMETRY;
             }
         }
-        return "N/A";
+        //the plugin shouldn't receive messages without address but, in any case, return a proper type
+        return MESSAGE_TYPE_NO_ADDRESS;
     }
 
     /**
@@ -313,8 +353,7 @@ public class ServerPlugin implements ActiveMQServerPlugin {
             String connectionFullClientId = Utils.getFullClientId(sessionContext);
             if (fullClientId.equals(connectionFullClientId)) {
                 logger.info("\tclientId to check: {} - full client id: {}... CLOSE", clientIdToCheck, connectionFullClientId);
-                remotingConnection.disconnect(false);
-                remotingConnection.destroy();
+                serverContext.closeConnection(logger, loginMetric, remotingConnection, sessionContext.getConnectionId());
                 return 1;
             } else {
                 logger.info("\tclientId to check: {} - full client id: {}... no action", clientIdToCheck, connectionFullClientId);
@@ -329,12 +368,11 @@ public class ServerPlugin implements ActiveMQServerPlugin {
             int removed = 0;
             String connectionIdTmp = pluginUtility.getConnectionId(remotingConnection);
             if (connectionId.equals(connectionIdTmp)) {
-                logger.info("\tconnection: {} - compared to: {} ... CLOSE", connectionId, connectionIdTmp);
-                remotingConnection.disconnect(false);
-                remotingConnection.destroy();
+                logger.debug("\tconnectionId: {} - compared to: {} ... CLOSE", connectionId, connectionIdTmp);
+                serverContext.closeConnection(logger, loginMetric, remotingConnection, connectionId);
                 removed++;
             } else {
-                logger.info("\tclientId to check: {} - compared to: {} ... no action", connectionId, connectionIdTmp);
+                logger.debug("\tconnectionId to check: {} - compared to: {} ... no action", connectionId, connectionIdTmp);
             }
             return removed;
         }).mapToInt(Integer::new).sum();
@@ -365,7 +403,7 @@ public class ServerPlugin implements ActiveMQServerPlugin {
             BrokerEvent disconnectEvent = new BrokerEvent(EventType.disconnectClientByConnectionId, sessionContext, sessionContext);
 
             logger.info("Submitting broker event to disconnect clientId: {}, connectionId: {}", fullClientId, sessionContext.getConnectionId());
-            brokerEventHandler.enqueueEvent(disconnectEvent);
+            serverContext.getBrokerEventHandler().enqueueEvent(disconnectEvent);
         } catch (Exception e) {
             logger.warn("Error processing event: {}", e);
         }
@@ -384,67 +422,36 @@ public class ServerPlugin implements ActiveMQServerPlugin {
         ActiveMQServerPlugin.super.criticalFailure(components);
     }
 
-    private void cleanUpConnectionData(RemotingConnection connection, Failure reason) {
-        cleanUpConnectionData(connection, reason, null);
+    private void cleanUpConnectionData(RemotingConnection connection, Failure reason) throws Exception {
+        String connectionId = pluginUtility.getConnectionId(connection);
+        SessionContext sessioncontext = serverContext.getSecurityContext().getSessionContextWithCacheFallback(connectionId);
+        String clientId = sessioncontext!=null ? Utils.getFullClientId(sessioncontext) : null;
+        if (clientId == null) {
+            serverContext.cleanUpConnectionData(
+                    logger, loginMetric, connectionId, pluginUtility.isInternal(connection), reason, null);
+        }
+        else {
+            serverContext.getSecurityContext().callWithLock(LockType.CLIENT_ID, clientId,
+                () -> {
+                    serverContext.cleanUpConnectionData(
+                            logger, loginMetric, connectionId, pluginUtility.isInternal(connection), reason, null);
+                    return (Void) null;
+                });
+        }
     }
 
-    private void cleanUpConnectionData(RemotingConnection connection, Failure reason, Exception exception) {
-        Context timeTotal = loginMetric.getRemoveConnection().time();
+    private void exec(String message, Object instance, ThrowingRunnable operation) {
         try {
-            String connectionId = pluginUtility.getConnectionId(connection);
-            serverContext.getSecurityContext().updateConnectionTokenOnDisconnection(connectionId);
-            logger.info("### cleanUpConnectionData connection: {} - reason: {} - Error: {}", connectionId, reason, exception != null ? exception.getMessage() : "N/A");
-            if (exception != null && logger.isDebugEnabled()) {
-                logger.debug("### cleanUpConnectionData error", exception);
+            if (instance != null) {
+                operation.run();
             }
-            SessionContext sessionContext = serverContext.getSecurityContext().getSessionContext(connectionId);
-            if (sessionContext != null) {
-                SessionContext sessionContextByClient = serverContext.getSecurityContext().cleanSessionContext(sessionContext);
-                if (!pluginUtility.isInternal(connection)) {
-                    AuthRequest authRequest = new AuthRequest(
-                            serverContext.getClusterName(),
-                            serverContext.getBrokerIdentity().getBrokerHost(),
-                            SecurityAction.brokerDisconnect.name(), sessionContext);
-                    if (exception != null) {
-                        updateError(authRequest, exception);
-                    }
-                    serverContext.getSecurityContext().updateStealingLinkAndIllegalState(authRequest, connectionId, sessionContextByClient != null ? sessionContextByClient.getConnectionId() : null);
-                    serverContext.getAuthServiceClient().brokerDisconnect(authRequest);
-                }
-            } else {
-                logger.warn("Cannot find any session context for connection id: {}", connectionId);
-                loginMetric.getCleanupNullSessionFailure().inc();
+            else {
+                logger.info("{}. Instance null", message);
             }
         } catch (Exception e) {
-            loginMetric.getCleanupGenericFailure().inc();
-            logger.error("Cleanup connection data error: {}", e.getMessage(), e);
-        } finally {
-            timeTotal.stop();
+            logger.error("{}: {}", message, e.getMessage());
+            logger.debug("", e);
         }
     }
 
-    private void updateError(AuthRequest authRequest, Exception exception) {
-        //Exception must be not null!
-        authRequest.setExceptionClass(exception.getClass().getName());
-        String errorCode = KapuaAuthenticationErrorCodes.AUTHENTICATION_ERROR.name();
-        if (exception instanceof ActiveMQException) {
-            ActiveMQException activeMQException = (ActiveMQException) exception;
-            //analyze the exception code
-            ActiveMQExceptionType exceptionType = activeMQException.getType();
-            if (!ActiveMQExceptionType.REMOTE_DISCONNECT.equals(exceptionType)) {
-                errorCode = AuthErrorCodes.UNEXPECTED_STATUS.name();
-            }
-        } else if (exception instanceof KapuaIllegalDeviceStateException) {
-            AuthErrorCodes authErrorCode = (AuthErrorCodes) ((KapuaIllegalDeviceStateException) exception).getCode();
-            if (authErrorCode != null) {
-                errorCode = authErrorCode.name();
-            }
-        } else if (exception instanceof KapuaAuthenticationException) {
-            KapuaAuthenticationErrorCodes authErrorCode = (KapuaAuthenticationErrorCodes) ((KapuaAuthenticationException) exception).getCode();
-            if (authErrorCode != null) {
-                errorCode = authErrorCode.name();
-            }
-        }
-        authRequest.setErrorCode(errorCode);
-    }
 }

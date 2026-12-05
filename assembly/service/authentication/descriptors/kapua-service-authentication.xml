@@ -22,20 +22,26 @@
         <format>tar.gz</format>
     </formats>
 
+    <dependencySets>
+        <dependencySet>
+            <outputDirectory/>
+
+            <includes>
+                <include>${pom.groupId}:kapua-service-authentication-app</include>
+            </includes>
+        </dependencySet>
+    </dependencySets>
+
     <files>
         <file>
             <source>${project.basedir}/entrypoint/run-service-authentication</source>
-            <fileMode>0755</fileMode>
-        </file>
-        <file>
-            <source>${project.basedir}/../../../service/authentication-app/target/kapua-service-authentication-${project.version}-app.jar</source>
             <fileMode>0755</fileMode>
         </file>
     </files>
     <fileSets>
         <fileSet>
             <directory>${project.basedir}/configurations</directory>
-            <outputDirectory>/</outputDirectory>
+            <outputDirectory/>
             <fileMode>0644</fileMode>
         </fileSet>
     </fileSets>

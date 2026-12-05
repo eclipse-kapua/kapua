@@ -17,6 +17,7 @@ import org.eclipse.kapua.service.authorization.permission.Permission;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +31,9 @@ public class GwtSession extends KapuaBaseModel implements Serializable {
     private String buildVersion;
     private String buildNumber;
     private boolean ssoEnabled;
+    private boolean ssoBrokeringEnabled;
     private boolean datastoreDisabled;
+    private boolean secureCookie;
 
     // Account info
     private String accountId;
@@ -58,7 +61,8 @@ public class GwtSession extends KapuaBaseModel implements Serializable {
     private String userName;
     private String userDisplayName;
     private String tokenId;
-    private String trustKey;
+    private String mfaTrustKey;
+    private Date mfaTrustKeyExpirationDate;
     private String openIDIdToken;
 
     // Permission info
@@ -111,12 +115,28 @@ public class GwtSession extends KapuaBaseModel implements Serializable {
         this.ssoEnabled = ssoEnabled;
     }
 
+    public boolean isSsoBrokeringEnabledForSession() {
+        return ssoBrokeringEnabled;
+    }
+
+    public void setSsoBrokeringEnabledForSession(boolean ssoBrokeringEnabled) {
+        this.ssoBrokeringEnabled=ssoBrokeringEnabled;
+    }
+
     public boolean isDatastoreDisabled() {
         return datastoreDisabled;
     }
 
     public void setDatastoreDisabled(boolean datastoreDisabled) {
         this.datastoreDisabled = datastoreDisabled;
+    }
+
+    public boolean isSecureCookie() {
+        return secureCookie;
+    }
+
+    public void setSecureCookie(boolean secureCookie) {
+        this.secureCookie = secureCookie;
     }
 
     // Account info
@@ -270,12 +290,20 @@ public class GwtSession extends KapuaBaseModel implements Serializable {
         this.tokenId = tokenId;
     }
 
-    public String getTrustKey() {
-        return trustKey;
+    public String getMfaTrustKey() {
+        return mfaTrustKey;
     }
 
-    public void setTrustKey(String trustKey) {
-        this.trustKey = trustKey;
+    public void setMfaTrustKey(String mfaTrustKey) {
+        this.mfaTrustKey = mfaTrustKey;
+    }
+
+    public void setMfaTrustKeyExpirationDate(Date mfaTrustKeyExpirationDate) {
+        this.mfaTrustKeyExpirationDate = mfaTrustKeyExpirationDate;
+    }
+
+    public Date getMfaTrustKeyExpirationDate() {
+        return mfaTrustKeyExpirationDate;
     }
 
     public String getOpenIDIdToken() {
@@ -406,6 +434,4 @@ public class GwtSession extends KapuaBaseModel implements Serializable {
     public void setFormDirty(boolean formDirty) {
         this.formDirty = formDirty;
     }
-
-
 }

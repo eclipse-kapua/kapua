@@ -1,0 +1,77 @@
+name: Eclipse Kapua Release
+
+on:
+  release:
+    types: [published]
+#  push:
+#    branches:
+#      - release-1.6.x
+#      - release-2.0.x
+#      - develop
+
+permissions:
+  contents: read
+
+env:
+  BUILD_OPTS: ""
+  MAVEN_OPTS: "-Xmx4096m"
+
+jobs:
+  maven-artifacts:
+    name: Publish Maven Artifacts
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository # Checks out a copy of the repository on the runner
+        uses: actions/checkout@v5
+      - name: Set up runner
+        uses: ./.github/actions/setUpRunner
+        with:
+          server-id: central
+          server-username: MAVEN_USERNAME
+          server-password: MAVEN_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      - name: Set up Maven caches
+        uses: ./.github/actions/setUpMavenCaches
+        with:
+          kapua-artifact-cache-enabled: 'false'
+      - name: Maven version
+        run: mvn --version
+
+      - name: Build and publish to Central
+        run: mvn -B clean deploy -DskipTests -P javadoc,sing
+        env:
+          MAVEN_USERNAME: ${{ secrets.CENTRAL_SONATYPE_TOKEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.CENTRAL_SONATYPE_TOKEN_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+
+      - name: Save built Kapua Artifacts
+        uses: ./.github/actions/saveBuiltKapuaArtifacts
+
+  docker-containers:
+    name: Publish Docker Containers
+    needs: maven-artifacts
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository # Checks out a copy of the repository on the runner
+        uses: actions/checkout@v5
+      - name: Set up runner
+        uses: ./.github/actions/setUpRunner
+      - name: Set up Maven caches
+        uses: ./.github/actions/setUpMavenCaches
+      - name: Build and Publish Kapua Docker Images
+        run: mvn -B deploy -DskipTests -f assembly -P docker
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+      - name: Result
+        run: docker images | sort

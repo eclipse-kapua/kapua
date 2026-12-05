@@ -1,7 +1,7 @@
 services:
   db:
     container_name: db
-    image: kapua/kapua-sql:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-sql:${IMAGE_VERSION}
     ports:
       - "3306:3306"
   es:
@@ -18,11 +18,11 @@ services:
       - transport.tcp.connect_timeout=30s
   events-broker:
     container_name: events-broker
-    image: kapua/kapua-events-broker:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-events-broker:${IMAGE_VERSION}
     ports:
       - "5672:5672"
   message-broker:
-    image: kapua/kapua-broker-artemis:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-broker-artemis:${IMAGE_VERSION}
     container_name: message-broker
     expose:
       - 1893
@@ -38,8 +38,19 @@ services:
       - CRYPTO_SECRET_KEY
       - KAPUA_DISABLE_DATASTORE
       - LOGBACK_LOG_LEVEL
+      - DB_TARGET
+      - DB_HOST
+      - DB_NAME
+      - DB_PORT
+      - DB_SCHEMA_NAME
+      - DB_USERNAME
+      - DB_PASSWORD
+      - DB_CONNECTION_ADDITIONAL_OPTIONS
+      - DB_CONNECTION_SCHEME
+      - DB_RESOLVER
+      - DB_DRIVER
   service-authentication:
-    image: kapua/kapua-service-authentication:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-service-authentication:${IMAGE_VERSION}
     container_name: service-auth
     ports:
       - 8100:8080
@@ -48,9 +59,20 @@ services:
       - events-broker
     environment:
       - LOGBACK_LOG_LEVEL
+      - DB_TARGET
+      - DB_HOST
+      - DB_NAME
+      - DB_PORT
+      - DB_SCHEMA_NAME
+      - DB_USERNAME
+      - DB_PASSWORD
+      - DB_CONNECTION_ADDITIONAL_OPTIONS
+      - DB_CONNECTION_SCHEME
+      - DB_RESOLVER
+      - DB_DRIVER
   consumer-telemetry:
     container_name: consumer-telemetry
-    image: kapua/kapua-consumer-telemetry:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-consumer-telemetry:${IMAGE_VERSION}
     ports:
       - "8090:8080"
     depends_on:
@@ -62,9 +84,20 @@ services:
       - BROKER_URL
       - CRYPTO_SECRET_KEY
       - LOGBACK_LOG_LEVEL
+      - DB_TARGET
+      - DB_HOST
+      - DB_NAME
+      - DB_PORT
+      - DB_SCHEMA_NAME
+      - DB_USERNAME
+      - DB_PASSWORD
+      - DB_CONNECTION_ADDITIONAL_OPTIONS
+      - DB_CONNECTION_SCHEME
+      - DB_RESOLVER
+      - DB_DRIVER
   consumer-lifecycle:
     container_name: consumer-lifecycle
-    image: kapua/kapua-consumer-lifecycle:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-consumer-lifecycle:${IMAGE_VERSION}
     ports:
       - "8091:8080"
     depends_on:
@@ -75,9 +108,20 @@ services:
       - BROKER_URL
       - CRYPTO_SECRET_KEY
       - LOGBACK_LOG_LEVEL
+      - DB_TARGET
+      - DB_HOST
+      - DB_NAME
+      - DB_PORT
+      - DB_SCHEMA_NAME
+      - DB_USERNAME
+      - DB_PASSWORD
+      - DB_CONNECTION_ADDITIONAL_OPTIONS
+      - DB_CONNECTION_SCHEME
+      - DB_RESOLVER
+      - DB_DRIVER
   kapua-console:
     container_name: kapua-console
-    image: kapua/kapua-console:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-console:${IMAGE_VERSION}
     ports:
       - "8080:8080"
     depends_on:
@@ -89,9 +133,20 @@ services:
       - CRYPTO_SECRET_KEY
       - KAPUA_DISABLE_DATASTORE
       - LOGBACK_LOG_LEVEL
+      - DB_TARGET
+      - DB_HOST
+      - DB_NAME
+      - DB_PORT
+      - DB_SCHEMA_NAME
+      - DB_USERNAME
+      - DB_PASSWORD
+      - DB_CONNECTION_ADDITIONAL_OPTIONS
+      - DB_CONNECTION_SCHEME
+      - DB_RESOLVER
+      - DB_DRIVER
   kapua-api:
     container_name: kapua-api
-    image: kapua/kapua-api:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-api:${IMAGE_VERSION}
     ports:
       - "8081:8080"
       - "8444:8443"
@@ -111,9 +166,20 @@ services:
       - CORS_ENDPOINTS_REFRESH_INTERVAL=${CORS_ENDPOINTS_REFRESH_INTERVAL:-60}
       - COMMONS_VERSION
       - COMMONS_BUILD_NUMBER
+      - DB_TARGET
+      - DB_HOST
+      - DB_NAME
+      - DB_PORT
+      - DB_SCHEMA_NAME
+      - DB_USERNAME
+      - DB_PASSWORD
+      - DB_CONNECTION_ADDITIONAL_OPTIONS
+      - DB_CONNECTION_SCHEME
+      - DB_RESOLVER
+      - DB_DRIVER
   job-engine:
     container_name: job-engine
-    image: kapua/kapua-job-engine:${IMAGE_VERSION}
+    image: eclipsekapua/kapua-job-engine:${IMAGE_VERSION}
     expose:
       - 8080
     depends_on:
@@ -124,3 +190,14 @@ services:
       - CRYPTO_SECRET_KEY
       - KAPUA_DISABLE_DATASTORE
       - LOGBACK_LOG_LEVEL
+      - DB_TARGET
+      - DB_HOST
+      - DB_NAME
+      - DB_PORT
+      - DB_SCHEMA_NAME
+      - DB_USERNAME
+      - DB_PASSWORD
+      - DB_CONNECTION_ADDITIONAL_OPTIONS
+      - DB_CONNECTION_SCHEME
+      - DB_RESOLVER
+      - DB_DRIVER

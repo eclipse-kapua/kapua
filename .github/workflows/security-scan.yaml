@@ -3,7 +3,6 @@ on:
   push:
     branches:
       - 'develop'
-      - 'release-**'
 
 env:
   BUILD_OPTS: ""
@@ -13,23 +12,22 @@ jobs:
   # Documentation: https://jeremylong.github.io/DependencyCheck/dependency-check-maven/index.html
   owasp-dependency-check:
     name: Owasp Dependency Check
+    permissions:
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4 # Checks out a copy of the repository on the ubuntu-latest machine
-      - uses: actions/setup-java@v4
+      - name: Checkout repository # Checks out a copy of the repository on the runner
+        uses: actions/checkout@v5
+
+      - name: Set up runner
+        uses: ./.github/actions/setUpRunner
+
+      - name: Set up Maven caches
+        uses: ./.github/actions/setUpMavenCaches
         with:
-          distribution: 'zulu'
-          java-version: 11
-          cache: 'maven'
-      - uses: actions/setup-node@v4 # Installs Node and NPM
-        with:
-          node-version: 16
-      - name: Install Swagger CLI # Installs Swagger CLI to bundle OpenAPI files
-        run: 'npm install -g @apidevtools/swagger-cli'
-      - uses: actions/cache@v4 # Cache local Maven repository to reuse dependencies
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: |
-            ${{ runner.os }}-maven-
-      - run: mvn -B ${BUILD_OPTS} -DskipTests -Psecurity-scan verify
+          kapua-artifact-cache-enabled: 'false'
+
+      - name: Run Owasp Security Scan
+        run: mvn -B ${BUILD_OPTS} -DskipTests -Psecurity-scan verify

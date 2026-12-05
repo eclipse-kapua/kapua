@@ -14,13 +14,30 @@
 
 <routes xmlns="http://camel.apache.org/schema/spring">
     <route errorHandlerRef="messageErrorHandler" id="telemetryRoute" >
-        <from uri="amqp:topic://#?selector=KAPUA_MESSAGE_TYPE='TEL'&amp;asyncConsumer=true&amp;acknowledgementModeName=CLIENT_ACKNOWLEDGE&amp;subscriptionDurable=true&amp;subscriptionName=telemetryConsumers&amp;subscriptionShared=true&amp;transacted=false&amp;concurrentConsumers=2&amp;maxConcurrentConsumers=5"/>
+        <from uri="amqp:topic://#?selector=RAW(KAPUA_MESSAGE_TYPE='TEL' AND _AMQ_ORIG_ADDRESS IS NULL)&amp;asyncConsumer=true&amp;acknowledgementModeName=CLIENT_ACKNOWLEDGE&amp;subscriptionDurable=true&amp;subscriptionName=telemetryConsumers&amp;subscriptionShared=true&amp;transacted=false&amp;concurrentConsumers=2&amp;maxConcurrentConsumers=5"/>
         <!--  handling timeout and communication exceptions in a retry queue -->
         <pipeline>
             <!-- keep here the bind/unbind of the kapua session so we can avoid the null check in bind method of KapuaCamelFilter because the Artemis internal messages have no KapuaSession in their header -->
             <bean ref="kapuaCamelFilter" method="bindSession"/>
-            <bean ref="kapuaDataConverter" method="convertToData"/>
-            <to uri="bean:dataStorageMessageProcessor?method=processMessage"/>
+            <bean ref="telemetryService" method="setServiceEnabledLevel"/>
+            <choice>
+                <when>
+                    <simple>${header.serviceMessageAndAssetEnabled} == '1'</simple>
+                    <bean ref="kapuaDataConverter" method="convertToData"/>
+                    <to uri="bean:dataStorageMessageProcessor?method=processMessage"/>
+                </when>
+                <when>
+                    <simple>${header.serviceMessageAndAssetEnabled} == '2'</simple>
+                    <bean id="telemetryConverter" ref="kapuaDataConverter" method="convertToData"/>
+                    <to id="updateAssets" uri="bean:dataStorageMessageProcessor?method=updateAssets"/>
+                </when>
+                <when>
+                    <simple>${header.serviceMessageAndAssetEnabled} == '3'</simple>
+                    <bean ref="kapuaDataConverter" method="convertToData"/>
+                    <to uri="bean:dataStorageMessageProcessor?method=processMessage"/>
+                    <to uri="bean:dataStorageMessageProcessor?method=updateAssets"/>
+                </when>
+            </choice>
             <bean ref="kapuaCamelFilter" method="unbindSession"/>
         </pipeline>
     </route>

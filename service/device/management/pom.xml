@@ -23,6 +23,7 @@
     </parent>
 
     <artifactId>kapua-device-management</artifactId>
+    <name>${project.artifactId}</name>
     <packaging>pom</packaging>
 
     <modules>
@@ -38,6 +39,7 @@
         <module>keystore</module>
         <module>packages</module>
         <module>request</module>
+        <module>wires</module>
 
         <module>registry</module>
         <module>job</module>

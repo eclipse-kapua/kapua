@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2016, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -13,9 +13,7 @@
 package org.eclipse.kapua.service.authentication.shiro;
 
 import java.util.Date;
-import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -23,7 +21,6 @@ import javax.inject.Singleton;
 import com.google.common.collect.Sets;
 import org.apache.shiro.SecurityUtils;
 import org.apache.shiro.ShiroException;
-import org.apache.shiro.authc.AuthenticationException;
 import org.apache.shiro.authc.AuthenticationToken;
 import org.apache.shiro.authc.DisabledAccountException;
 import org.apache.shiro.authc.ExpiredCredentialsException;
@@ -35,15 +32,17 @@ import org.apache.shiro.session.mgt.SimpleSession;
 import org.apache.shiro.subject.Subject;
 import org.eclipse.kapua.KapuaEntityNotFoundException;
 import org.eclipse.kapua.KapuaException;
-import org.eclipse.kapua.KapuaRuntimeException;
 import org.eclipse.kapua.KapuaUnauthenticatedException;
 import org.eclipse.kapua.commons.logging.LoggingMdcKeys;
-import org.eclipse.kapua.commons.model.id.KapuaEid;
 import org.eclipse.kapua.commons.security.KapuaSecurityUtils;
 import org.eclipse.kapua.commons.security.KapuaSession;
 import org.eclipse.kapua.commons.util.KapuaDelayUtil;
+import org.eclipse.kapua.model.id.KapuaId;
 import org.eclipse.kapua.model.query.predicate.AndPredicate;
 import org.eclipse.kapua.model.query.predicate.AttributePredicate;
+import org.eclipse.kapua.plugin.sso.openid.OpenIDLocator;
+import org.eclipse.kapua.plugin.sso.openid.OpenIDService;
+import org.eclipse.kapua.plugin.sso.openid.provider.setting.OpenIDSetting;
 import org.eclipse.kapua.service.authentication.AuthenticationCredentials;
 import org.eclipse.kapua.service.authentication.AuthenticationService;
 import org.eclipse.kapua.service.authentication.LoginCredentials;
@@ -59,11 +58,8 @@ import org.eclipse.kapua.service.authentication.shiro.exceptions.MfaRequiredExce
 import org.eclipse.kapua.service.authentication.shiro.realm.CredentialsConverter;
 import org.eclipse.kapua.service.authentication.shiro.realm.KapuaAuthenticationToken;
 import org.eclipse.kapua.service.authentication.shiro.session.ShiroSessionKeys;
-import org.eclipse.kapua.service.authentication.shiro.setting.KapuaAuthenticationSetting;
-import org.eclipse.kapua.service.authentication.shiro.setting.KapuaAuthenticationSettingKeys;
 import org.eclipse.kapua.service.authentication.token.AccessToken;
 import org.eclipse.kapua.service.authentication.token.AccessTokenAttributes;
-import org.eclipse.kapua.service.authentication.token.AccessTokenCreator;
 import org.eclipse.kapua.service.authentication.token.AccessTokenFactory;
 import org.eclipse.kapua.service.authentication.token.AccessTokenQuery;
 import org.eclipse.kapua.service.authentication.token.AccessTokenService;
@@ -81,30 +77,20 @@ import org.eclipse.kapua.service.authorization.access.AccessRoleFactory;
 import org.eclipse.kapua.service.authorization.access.AccessRoleListResult;
 import org.eclipse.kapua.service.authorization.access.AccessRoleQuery;
 import org.eclipse.kapua.service.authorization.access.AccessRoleService;
+import org.eclipse.kapua.service.authorization.group.GroupPermissionListResult;
+import org.eclipse.kapua.service.authorization.group.GroupPermissionService;
+import org.eclipse.kapua.service.authorization.group.GroupRole;
+import org.eclipse.kapua.service.authorization.group.GroupRoleListResult;
+import org.eclipse.kapua.service.authorization.group.GroupRoleService;
+import org.eclipse.kapua.service.authorization.role.RolePermission;
+import org.eclipse.kapua.service.authorization.group.GroupPermission;
 import org.eclipse.kapua.service.authorization.role.RolePermissionAttributes;
 import org.eclipse.kapua.service.authorization.role.RolePermissionFactory;
 import org.eclipse.kapua.service.authorization.role.RolePermissionListResult;
 import org.eclipse.kapua.service.authorization.role.RolePermissionQuery;
 import org.eclipse.kapua.service.authorization.role.RolePermissionService;
-import org.eclipse.kapua.service.certificate.Certificate;
-import org.eclipse.kapua.service.certificate.CertificateAttributes;
-import org.eclipse.kapua.service.certificate.CertificateFactory;
-import org.eclipse.kapua.service.certificate.CertificateQuery;
-import org.eclipse.kapua.service.certificate.CertificateService;
-import org.eclipse.kapua.service.certificate.CertificateStatus;
-import org.eclipse.kapua.service.certificate.util.CertificateUtils;
 import org.eclipse.kapua.service.user.User;
 import org.eclipse.kapua.service.user.UserService;
-import org.jose4j.jws.AlgorithmIdentifiers;
-import org.jose4j.jws.JsonWebSignature;
-import org.jose4j.jwt.JwtClaims;
-import org.jose4j.jwt.MalformedClaimException;
-import org.jose4j.jwt.NumericDate;
-import org.jose4j.jwt.consumer.InvalidJwtException;
-import org.jose4j.jwt.consumer.JwtConsumer;
-import org.jose4j.jwt.consumer.JwtConsumerBuilder;
-import org.jose4j.jwt.consumer.JwtContext;
-import org.jose4j.lang.JoseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -124,9 +110,6 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
 
     private final AccessTokenService accessTokenService;
     private final AccessTokenFactory accessTokenFactory;
-    private final CertificateService certificateService;
-    private final CertificateFactory certificateFactory;
-
     private final AccessInfoService accessInfoService;
     private final AccessRoleService accessRoleService;
     private final AccessRoleFactory accessRoleFactory;
@@ -135,12 +118,13 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
     private final AccessPermissionService accessPermissionService;
     private final AccessPermissionFactory accessPermissionFactory;
 
+    private final GroupRoleService groupRoleService;
+    private final GroupPermissionService groupPermissionService;
     private final UserService userService;
+    private final OpenIDService openIDService;
+    private final OpenIDSetting openIDSettings;
 
     private final Set<CredentialsConverter> credentialsConverters;
-    private final KapuaAuthenticationSetting kapuaAuthenticationSetting;
-
-    private final JwtConsumer jwtConsumer;
 
     @Inject
     public AuthenticationServiceShiroImpl(
@@ -148,8 +132,6 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
             MfaOptionService mfaOptionService,
             AccessTokenService accessTokenService,
             AccessTokenFactory accessTokenFactory,
-            CertificateService certificateService,
-            CertificateFactory certificateFactory,
             AccessInfoService accessInfoService,
             AccessRoleService accessRoleService,
             AccessRoleFactory accessRoleFactory,
@@ -157,15 +139,17 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
             RolePermissionFactory rolePermissionFactory,
             AccessPermissionService accessPermissionService,
             AccessPermissionFactory accessPermissionFactory,
+            GroupRoleService groupRoleService,
+            GroupPermissionService groupPermissionService,
             UserService userService,
             Set<CredentialsConverter> credentialsConverters,
-            KapuaAuthenticationSetting kapuaAuthenticationSetting) {
+            OpenIDLocator openIDLocator,
+            OpenIDSetting openIDSettings
+    ) {
         this.credentialService = credentialService;
         this.mfaOptionService = mfaOptionService;
         this.accessTokenService = accessTokenService;
         this.accessTokenFactory = accessTokenFactory;
-        this.certificateService = certificateService;
-        this.certificateFactory = certificateFactory;
         this.accessInfoService = accessInfoService;
         this.accessRoleService = accessRoleService;
         this.accessRoleFactory = accessRoleFactory;
@@ -173,14 +157,12 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
         this.rolePermissionFactory = rolePermissionFactory;
         this.accessPermissionService = accessPermissionService;
         this.accessPermissionFactory = accessPermissionFactory;
+        this.groupRoleService = groupRoleService;
+        this.groupPermissionService = groupPermissionService;
         this.userService = userService;
         this.credentialsConverters = credentialsConverters;
-        this.kapuaAuthenticationSetting = kapuaAuthenticationSetting;
-        this.jwtConsumer = new JwtConsumerBuilder()
-                .setSkipAllValidators()
-                .setDisableRequireSignature()
-                .setSkipSignatureVerification()
-                .build();
+        this.openIDService = openIDLocator.getService();
+        this.openIDSettings = openIDSettings;
     }
 
     @Override
@@ -316,6 +298,33 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
     }
 
     @Override
+    public void verifyCredentials(SessionCredentials sessionCredentials) throws KapuaException {
+        AuthenticationToken shiroAuthenticationToken = doMapToShiro(sessionCredentials);
+
+        // Login the user
+        Subject verifySubject = null;
+        try {
+            // Create custom subject to verify
+            verifySubject =
+                    new Subject
+                            .Builder()
+                            .session(new SimpleSession())
+                            .sessionCreationEnabled(false)
+                            .authenticated(false)
+                            .buildSubject();
+
+            // Login its token
+            verifySubject.login(shiroAuthenticationToken);
+
+            // Logout after verification has occurred
+            verifySubject.logout();
+
+        } catch (ShiroException se) {
+            handleTokenLoginException(se, verifySubject, shiroAuthenticationToken);
+        }
+    }
+
+    @Override
     public void logout()
             throws KapuaException {
         Subject currentUser = SecurityUtils.getSubject();
@@ -348,7 +357,7 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
                 accessToken = kapuaSession.getAccessToken();
 
                 if (accessToken == null) {
-                    accessToken = findAccessToken(jwt);
+                    accessToken = accessTokenService.findByJwt(jwt);
                 }
             }
         } finally {
@@ -358,15 +367,9 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
         return accessToken;
     }
 
+    @Override
     public AccessToken findAccessToken(String jwt) throws KapuaException {
-        try {
-            final JwtContext jwtContext = jwtConsumer.process(jwt);
-            final String tokenIdentifier = Optional.ofNullable(jwtContext.getJwtClaims().getClaimValue(AccessTokenAttributes.TOKEN_IDENTIFIER, String.class))
-                    .orElseThrow(() -> new AuthenticationException());
-            return KapuaSecurityUtils.doPrivileged(() -> accessTokenService.findByTokenId(tokenIdentifier));
-        } catch (InvalidJwtException | MalformedClaimException e) {
-            throw new AuthenticationException();
-        }
+        return accessTokenService.findByJwt(jwt);
     }
 
     @Override
@@ -384,35 +387,12 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
 
     @Override
     public AccessToken refreshAccessToken(String tokenId, String refreshToken) throws KapuaException {
-        Date now = new Date();
-        AccessToken expiredAccessToken;
-        try {
-            expiredAccessToken = findAccessToken(tokenId);
-        } catch (AuthenticationException e) {
-            throw new KapuaAuthenticationException(KapuaAuthenticationErrorCodes.REFRESH_ERROR, "");
-        }
-        if (expiredAccessToken == null) {
-            throw new KapuaAuthenticationException(KapuaAuthenticationErrorCodes.REFRESH_ERROR, "");
-        } else if (expiredAccessToken.getInvalidatedOn() != null && now.after(expiredAccessToken.getInvalidatedOn())) {
-            throw new KapuaAuthenticationException(KapuaAuthenticationErrorCodes.REFRESH_ERROR, "The provided access token has been invalidated");
-        } else if (!expiredAccessToken.getRefreshToken().equals(refreshToken)) {
-            throw new KapuaAuthenticationException(KapuaAuthenticationErrorCodes.REFRESH_ERROR, "The provided refresh token doesn't match the one for this jwt");
-        } else if (expiredAccessToken.getRefreshExpiresOn() != null && now.after(expiredAccessToken.getRefreshExpiresOn())) {
-            throw new KapuaAuthenticationException(KapuaAuthenticationErrorCodes.REFRESH_ERROR, "The provided refresh token is expired");
-        }
-        KapuaSecurityUtils.doPrivileged(() -> {
-            try {
-                accessTokenService.invalidate(expiredAccessToken.getScopeId(), expiredAccessToken.getId());
-            } catch (KapuaEntityNotFoundException kenfe) {
-                // Exception should not be propagated it is sometimes expected behaviour
-            }
-            return null;
-        });
-        return createAccessToken((KapuaEid) expiredAccessToken.getScopeId(), (KapuaEid) expiredAccessToken.getUserId());
+        return accessTokenService.refreshAccessToken(tokenId, refreshToken);
     }
 
     @Override
     public LoginInfo getLoginInfo() throws KapuaException {
+        isAuthenticated();
         LoginInfo loginInfo = accessTokenFactory.newLoginInfo();
 
         // AccessToken
@@ -421,23 +401,57 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
 
         // AccessInfo
         AccessInfo accessInfo = KapuaSecurityUtils.doPrivileged(() -> accessInfoService.findByUserId(accessToken.getScopeId(), accessToken.getUserId()));
+        if (accessInfo != null) {
+            // AccessRole
+            AccessRoleQuery accessRoleQuery = accessRoleFactory.newQuery(accessToken.getScopeId());
+            accessRoleQuery.setPredicate(accessRoleQuery.attributePredicate(AccessRoleAttributes.ACCESS_INFO_ID, accessInfo.getId()));
+            AccessRoleListResult accessRoleListResult = KapuaSecurityUtils.doPrivileged(() -> accessRoleService.query(accessRoleQuery));
 
-        // AccessRole
-        AccessRoleQuery accessRoleQuery = accessRoleFactory.newQuery(accessToken.getScopeId());
-        accessRoleQuery.setPredicate(accessRoleQuery.attributePredicate(AccessRoleAttributes.ACCESS_INFO_ID, accessInfo.getId()));
-        AccessRoleListResult accessRoleListResult = KapuaSecurityUtils.doPrivileged(() -> accessRoleService.query(accessRoleQuery));
+            // RolePermission
+            RolePermissionQuery rolePermissionQuery = rolePermissionFactory.newQuery(accessToken.getScopeId());
+            rolePermissionQuery.setPredicate(rolePermissionQuery.attributePredicate(RolePermissionAttributes.ROLE_ID, accessRoleListResult.getItems().stream().map(AccessRole::getRoleId).collect(Collectors.toList())));
+            RolePermissionListResult rolePermissions = KapuaSecurityUtils.doPrivileged(() -> rolePermissionService.query(rolePermissionQuery));
+            loginInfo.setRolePermissions(Sets.newHashSet(rolePermissions.getItems()));
 
-        // RolePermission
-        RolePermissionQuery rolePermissionQuery = rolePermissionFactory.newQuery(accessToken.getScopeId());
-        rolePermissionQuery.setPredicate(rolePermissionQuery.attributePredicate(RolePermissionAttributes.ROLE_ID, accessRoleListResult.getItems().stream().map(AccessRole::getRoleId).collect(Collectors.toList())));
-        RolePermissionListResult rolePermissions = KapuaSecurityUtils.doPrivileged(() -> rolePermissionService.query(rolePermissionQuery));
-        loginInfo.setRolePermission(Sets.newHashSet(rolePermissions.getItems()));
+            // AccessPermission
+            AccessPermissionQuery accessPermissionQuery = accessPermissionFactory.newQuery(accessToken.getScopeId());
+            accessPermissionQuery.setPredicate(accessPermissionQuery.attributePredicate(AccessPermissionAttributes.ACCESS_INFO_ID, accessInfo.getId()));
+            AccessPermissionListResult accessPermissions = KapuaSecurityUtils.doPrivileged(() -> accessPermissionService.query(accessPermissionQuery));
+            loginInfo.setAccessPermissions(Sets.newHashSet(accessPermissions.getItems()));
+        }
 
-        // AccessPermission
-        AccessPermissionQuery accessPermissionQuery = accessPermissionFactory.newQuery(accessToken.getScopeId());
-        accessPermissionQuery.setPredicate(accessPermissionQuery.attributePredicate(AccessPermissionAttributes.ACCESS_INFO_ID, accessInfo.getId()));
-        AccessPermissionListResult accessPermissions = KapuaSecurityUtils.doPrivileged(() -> accessPermissionService.query(accessPermissionQuery));
-        loginInfo.setAccessPermission(Sets.newHashSet(accessPermissions.getItems()));
+        // User Groups
+        User user = KapuaSecurityUtils.doPrivileged(() -> userService.find(accessToken.getScopeId(), accessToken.getUserId()));
+
+        Set<RolePermission> allGroupRolePermissions = Sets.newHashSet();
+        Set<GroupPermission> allGroupPermissions = Sets.newHashSet();
+
+        for (KapuaId groupId : user.getGroupIds()) {
+            // Group Role
+            GroupRoleListResult userGroupRoles = KapuaSecurityUtils.doPrivileged(() -> groupRoleService.findByGroupId(user.getScopeId(), groupId));
+
+            // Group RolePermission
+            for (GroupRole userGroupRole : userGroupRoles.getItems()) {
+                RolePermissionListResult groupRolePermissions = KapuaSecurityUtils.doPrivileged(() -> rolePermissionService.findByRoleId(userGroupRole.getScopeId(), userGroupRole.getRoleId()));
+                allGroupRolePermissions.addAll(groupRolePermissions.getItems());
+            }
+
+            // GroupPermission
+            GroupPermissionListResult groupPermissions = KapuaSecurityUtils.doPrivileged(() -> groupPermissionService.findByGroupId(user.getScopeId(), groupId));
+            allGroupPermissions.addAll(groupPermissions.getItems());
+        }
+
+        loginInfo.setGroupRolePermissions(allGroupRolePermissions);
+        loginInfo.setGroupPermissions(allGroupPermissions);
+
+        //For now, we don't populate this
+//        if (openIDSettings.getBoolean(OpenIDSettingKeys.SSO_OPENID_BROKERING_ENABLED, false)) {
+//            KapuaId accountId = accessToken.getScopeId();
+//            SSOData ssoDataAccount = openIDService.retrieveSSODataForAccount(accountId);
+//            if (ssoDataAccount != null) {
+//                loginInfo.setSsoData(ssoDataAccount);
+//            }
+//        }
 
         return loginInfo;
     }
@@ -485,13 +499,13 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
      */
     private KapuaAuthenticationToken doMapToShiro(AuthenticationCredentials authenticationCredentials) throws KapuaAuthenticationException {
         // Parse login credentials
-        CredentialsConverter credentialsConverter = credentialsConverters
+        CredentialsConverter selectedCredentialsConverter = credentialsConverters
                 .stream()
-                .filter(ch -> ch.canProcess(authenticationCredentials))
+                .filter(credentialsConverter -> credentialsConverter.canProcess(authenticationCredentials))
                 .findFirst()
                 .orElseThrow(() -> new KapuaAuthenticationException(KapuaAuthenticationErrorCodes.INVALID_CREDENTIALS_TYPE_PROVIDED));
 
-        return credentialsConverter.convertToShiro(authenticationCredentials);
+        return selectedCredentialsConverter.convertToShiro(authenticationCredentials);
     }
 
     private void handleTokenLoginException(ShiroException se, Subject currentSubject, AuthenticationToken authenticationToken) throws KapuaException {
@@ -536,48 +550,10 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
      */
     private AccessToken createAccessToken(Session session) throws KapuaException {
         // Extract userId and scope id from the shiro session
-        KapuaEid scopeId = (KapuaEid) session.getAttribute("scopeId");
-        KapuaEid userId = (KapuaEid) session.getAttribute("userId");
+        KapuaId scopeId = (KapuaId) session.getAttribute("scopeId");
+        KapuaId userId = (KapuaId) session.getAttribute("userId");
 
-        return createAccessToken(scopeId, userId);
-    }
-
-    /**
-     * Create and persist a {@link AccessToken} from a scopeId and a userId
-     *
-     * @param scopeId The scopeID
-     * @param userId  The userID
-     * @return The persisted {@link AccessToken}
-     * @throws KapuaException
-     * @since 1.0.0
-     */
-    private AccessToken createAccessToken(KapuaEid scopeId, KapuaEid userId) throws KapuaException {
-        // Retrieve TTL access token
-        long tokenTtl = kapuaAuthenticationSetting.getLong(KapuaAuthenticationSettingKeys.AUTHENTICATION_TOKEN_EXPIRE_AFTER);
-        long refreshTokenTtl = kapuaAuthenticationSetting.getLong(KapuaAuthenticationSettingKeys.AUTHENTICATION_REFRESH_TOKEN_EXPIRE_AFTER);
-
-        // Generate token
-        Date now = new Date();
-        String tokenId = UUID.randomUUID().toString();
-        String jwt = generateJwt(scopeId, userId, now, tokenTtl, tokenId);
-
-        // Persist token
-        AccessTokenCreator accessTokenCreator = accessTokenFactory.newCreator(scopeId,
-                userId,
-                jwt,
-                new Date(now.getTime() + tokenTtl),
-                UUID.randomUUID().toString(),
-                new Date(now.getTime() + refreshTokenTtl),
-                tokenId);
-
-        AccessToken accessToken;
-        try {
-            accessToken = KapuaSecurityUtils.doPrivileged(() -> accessTokenService.create(accessTokenCreator));
-        } catch (Exception e) {
-            throw KapuaException.internalError(e);
-        }
-
-        return accessToken;
+        return accessTokenService.generateAccessToken(scopeId, userId);
     }
 
     /**
@@ -593,9 +569,7 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
             UsernamePasswordCredentialsImpl usernamePasswordCredentials = UsernamePasswordCredentialsImpl.parse((UsernamePasswordCredentials) shiroAuthenticationToken);
 
             if (usernamePasswordCredentials.getTrustMe()) {
-                String trustKey = KapuaSecurityUtils.doPrivileged(() -> {
-                    return mfaOptionService.enableTrust(accessToken.getScopeId(), accessToken.getUserId());
-                });
+                String trustKey = KapuaSecurityUtils.doPrivileged(() -> mfaOptionService.enableTrust(accessToken.getScopeId(), accessToken.getUserId()));
 
                 accessToken.setTrustKey(trustKey);
             }
@@ -614,55 +588,6 @@ public class AuthenticationServiceShiroImpl implements AuthenticationService {
         MDC.put(LoggingMdcKeys.ACCOUNT_NAME, (String) subjectSession.getAttribute(ShiroSessionKeys.ACCOUNT_NAME));
         MDC.put(LoggingMdcKeys.USER_ID, accessToken.getUserId().toCompactId());
         MDC.put(LoggingMdcKeys.USER_NAME, (String) subjectSession.getAttribute(ShiroSessionKeys.USER_NAME));
-    }
-
-    private String generateJwt(KapuaEid scopeId, KapuaEid userId, Date now, long ttl, String tokenId) {
-        // Build claims
-        JwtClaims claims = new JwtClaims();
-
-        // Reserved claims
-        String issuer = kapuaAuthenticationSetting.getString(KapuaAuthenticationSettingKeys.AUTHENTICATION_SESSION_JWT_ISSUER);
-        Date issuedAtDate = now; // Issued at claim
-        Date expiresOnDate = new Date(now.getTime() + ttl); // Expires claim.
-
-        claims.setIssuer(issuer);
-        claims.setIssuedAt(NumericDate.fromMilliseconds(issuedAtDate.getTime()));
-        claims.setExpirationTime(NumericDate.fromMilliseconds(expiresOnDate.getTime()));
-
-        // Jwts.builder().setIssuer(issuer)
-        // .setIssuedAt(issuedAtDate)
-        // .setExpiration(new Date(expiresOnDate))
-        // .setSubject(userId.getShortId()).claims.setClaim("sId", scopeId.getShortId());
-        claims.setSubject(userId.toCompactId());
-        claims.setClaim("sId", scopeId.toCompactId());
-        claims.setStringClaim(AccessTokenAttributes.TOKEN_IDENTIFIER, tokenId);
-
-        String jwt = null;
-        try {
-            CertificateQuery certificateQuery = certificateFactory.newQuery(scopeId);
-            certificateQuery.setPredicate(
-                    certificateQuery.andPredicate(
-                            certificateQuery.attributePredicate(CertificateAttributes.USAGE_NAME, "JWT"),
-                            certificateQuery.attributePredicate(CertificateAttributes.STATUS, CertificateStatus.VALID)
-                    )
-            );
-
-            certificateQuery.setIncludeInherited(true);
-            certificateQuery.setLimit(1);
-
-            Certificate certificate = KapuaSecurityUtils.doPrivileged(() -> certificateService.query(certificateQuery)).getFirstItem();
-            if (certificate == null) {
-                throw new KapuaAuthenticationException(KapuaAuthenticationErrorCodes.JWT_CERTIFICATE_NOT_FOUND);
-            }
-            JsonWebSignature jws = new JsonWebSignature();
-            jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.RSA_USING_SHA256);
-            jws.setPayload(claims.toJson());
-            jws.setKey(CertificateUtils.stringToPrivateKey(certificate.getPrivateKey(), certificate.getPassword()));
-            jwt = jws.getCompactSerialization();
-        } catch (JoseException | KapuaException e) {
-            throw KapuaRuntimeException.internalError(e);
-        }
-        return jwt;
     }
 
     /**

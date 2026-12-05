@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2021, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2021, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -13,9 +13,9 @@
 package org.eclipse.kapua.broker.artemis.plugin.security.context;
 
 import org.apache.activemq.artemis.core.server.ActiveMQServer;
-import org.eclipse.kapua.KapuaException;
+import org.apache.activemq.artemis.spi.core.protocol.RemotingConnection;
 import org.eclipse.kapua.broker.artemis.plugin.security.MetricsSecurityPlugin;
-import org.eclipse.kapua.broker.artemis.plugin.security.RunWithLock;
+import org.eclipse.kapua.broker.artemis.plugin.security.PluginUtility;
 import org.eclipse.kapua.broker.artemis.plugin.security.metric.LoginMetric;
 import org.eclipse.kapua.client.security.AuthErrorCodes;
 import org.eclipse.kapua.client.security.KapuaIllegalDeviceStateException;
@@ -27,17 +27,20 @@ import org.eclipse.kapua.client.security.context.Utils;
 import org.eclipse.kapua.commons.cache.LocalCache;
 import org.eclipse.kapua.commons.localevent.ExecutorWrapper;
 import org.eclipse.kapua.commons.util.KapuaDateUtils;
+import org.eclipse.kapua.commons.util.lock.RunWithLock;
 import org.eclipse.kapua.service.authentication.KapuaPrincipal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.inject.Inject;
+import javax.inject.Named;
 import javax.security.auth.Subject;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -49,8 +52,16 @@ import java.util.concurrent.TimeUnit;
 public final class SecurityContext {
 
     protected static Logger logger = LoggerFactory.getLogger(SecurityContext.class);
-    private static final String REPORT_HEADER = "################################################################################################";
-    private static final String REPORT_SEPARATOR = "------------------------------------------------------------------------------------------------";
+
+    private static final String REPORT_HEADER = "############ Security Context ############";
+    private static final String REPORT_SEPARATOR = "------------ Security Context ------------";
+
+    private PluginUtility pluginUtility;
+
+    public enum LockType {
+        CONNECTION_ID,
+        CLIENT_ID
+    }
 
     private enum ReportType {
         Full,
@@ -69,7 +80,7 @@ public final class SecurityContext {
     private final LocalCache<String, SessionContext> sessionContextCache;
     private final LocalCache<String, Acl> aclCache;
     private final MetricsSecurityPlugin metricsSecurityPlugin;
-    private final RunWithLock runWithLock;
+    private final RunWithLock<LockType> runWithLock;
 
     //use string as key since some method returns DefaultChannelId as connection id, some other a string
     //the string returned by some method as connection id is the asShortText of DefaultChannelId
@@ -89,13 +100,15 @@ public final class SecurityContext {
                            LocalCache<String, SessionContext> sessionContextCache,
                            LocalCache<String, Acl> aclCache,
                            MetricsSecurityPlugin metricsSecurityPlugin,
-                           RunWithLock runWithLock) {
+                           PluginUtility pluginUtility,
+                           @Named("securityRunWithLock") RunWithLock<LockType> runWithLock) {
         this.loginMetric = loginMetric;
         this.printData = printData;
         this.connectionTokenCache = connectionTokenCache;
         this.sessionContextCache = sessionContextCache;
         this.aclCache = aclCache;
         this.metricsSecurityPlugin = metricsSecurityPlugin;
+        this.pluginUtility = pluginUtility;
         this.runWithLock = runWithLock;
         this.sessionContextMapByClient = new ConcurrentHashMap<>();
         this.sessionContextMap = new ConcurrentHashMap<>();
@@ -105,23 +118,17 @@ public final class SecurityContext {
     public void init(ActiveMQServer server) {
         if (printData) {
             if (executorWrapper == null) {
-                executorWrapper = new ExecutorWrapper("ServerReport", () -> printCompactReport(server, "ServerReportTask", "N/A"), 60, 30, TimeUnit.SECONDS);
+                executorWrapper = new ExecutorWrapper("ServerReport", () -> printCompactReport(server, "ServerReportTask"), 60, 30, TimeUnit.SECONDS);
                 executorWrapper.start();
             } else {
                 logger.warn("ServerReportTask already started!");
             }
         }
-        try {
-            metricsSecurityPlugin.init(server,
-                    () -> sessionContextMap.size(),
-                    () -> sessionContextMapByClient.size(),
-                    () -> aclMap.size(),
-                    () -> activeConnections.size());
-        } catch (KapuaException e) {
-            //do nothing
-            //in this case one or more metrics are not registered but it's not a blocking issue
-            logger.error("Cannot register one or more broker core metrics!", e);
-        }
+        metricsSecurityPlugin.init(server,
+                () -> sessionContextMap.size(),
+                () -> sessionContextMapByClient.size(),
+                () -> aclMap.size(),
+                () -> activeConnections.size());
     }
 
     public void shutdown(ActiveMQServer server) {
@@ -130,18 +137,30 @@ public final class SecurityContext {
         }
     }
 
-    public boolean setSessionContext(SessionContext sessionContext, List<AuthAcl> authAcls) throws Exception {
-        logger.info("Updating session context for connection id: {}", sessionContext.getConnectionId());
+    /**
+     * return true if an old token was present for the provided connection id (so, likely, a stealing link occurred)
+     * @param sessionContext
+     * @param authAcls
+     * @return
+     * @throws Exception
+     */
+    public boolean setSessionContext(SessionContext sessionContext, List<AuthAcl> authAcls, boolean isInternal) throws Exception {
+        logger.debug("Updating session context for connection id: {}", sessionContext.getConnectionId());
         String connectionId = sessionContext.getConnectionId();
-        return runWithLock.run(connectionId, () -> {
+        return runWithLock.run(LockType.CONNECTION_ID, connectionId, () -> {
             if (updateConnectionTokenOnConnection(connectionId) == null) {
-                logger.info("Setting session context for connection id: {}", connectionId);
+                logger.debug("Setting session context for connection id: {}", connectionId);
                 activeConnections.add(connectionId);
                 //fill by connection id context
                 sessionContextMap.put(connectionId, sessionContext);
                 aclMap.put(connectionId, new Acl(loginMetric, sessionContext.getPrincipal(), authAcls));
-                //fill by full client id context
-                sessionContextMapByClient.put(Utils.getFullClientId(sessionContext), sessionContext);
+                if (!isInternal) {
+                    //fill by full client id context
+                    sessionContextMapByClient.put(Utils.getFullClientId(sessionContext), sessionContext);
+                    if (sessionContext.isDevice()) {
+                        loginMetric.getConnectedDevice().incrementAndGet();
+                    }
+                }
                 return true;
             } else {
                 return false;
@@ -149,6 +168,14 @@ public final class SecurityContext {
         });
     }
 
+    /**
+     * Put the new token in cache.<br>
+     * If no previous token where present means no stealing link occurs (probably) and return null.<br>
+     * If a previous token is found it will be returned.
+     *
+     * @param connectionId
+     * @return
+     */
     private ConnectionToken updateConnectionTokenOnConnection(String connectionId) {
         ConnectionToken connectionToken = connectionTokenCache.getAndRemove(connectionId);
         if (connectionToken == null) {
@@ -157,68 +184,78 @@ public final class SecurityContext {
         } else {
             //the disconnect callback is called before the connect so nothing to add to the context
             loginMetric.getDisconnectCallbackCallFailure().inc();
-            logger.warn("Connect callback called before the disconnection callback ({} - {} - {})", connectionId, connectionToken.getAction(), connectionToken.getActionDate());
+            logger.debug("Connect callback called before the disconnection callback ({} - {} - {})",
+                    connectionId, connectionToken.getAction(), connectionToken.getActionDate());
         }
         return connectionToken;
     }
 
     public void updateConnectionTokenOnDisconnection(String connectionId) throws Exception {
-        runWithLock.run(connectionId, () -> {
-            if (connectionTokenCache.getAndRemove(connectionId) == null) {
-                //put the connection token
-                connectionTokenCache.put(connectionId,
-                        new ConnectionToken(SecurityAction.brokerDisconnect, KapuaDateUtils.getKapuaSysDate()));
-            }
-            return (Void) null;
-        });
+        if (connectionTokenCache.getAndRemove(connectionId) == null) {
+            //put the connection token
+            connectionTokenCache.put(connectionId,
+                new ConnectionToken(SecurityAction.brokerDisconnect, KapuaDateUtils.getKapuaSysDate()));
+        }
     }
 
-    public SessionContext cleanSessionContext(SessionContext sessionContext) throws Exception {
-        logger.info("Updating session context for connection id: {}", sessionContext.getConnectionId());
+    public SessionContext cleanSessionContext(SessionContext sessionContext, boolean isInternal) throws Exception {
         String connectionId = sessionContext.getConnectionId();
-        return runWithLock.run(connectionId, () -> {
-            logger.info("Cleaning session context for connection id: {}", connectionId);
-            //cleaning context and filling cache
-            SessionContext sessionContextOld = sessionContextMap.remove(connectionId);
-            if (sessionContextOld != null) {
-                sessionContextCache.put(connectionId, sessionContextOld);
-            }
-            Acl aclOld = aclMap.remove(connectionId);
-            if (aclOld != null) {
-                aclCache.put(connectionId, aclOld);
-            }
-            activeConnections.remove(connectionId);
+        logger.debug("Updating session context for connection id: {}", connectionId);
+        //cleaning context and filling cache
+        SessionContext sessionContextOld = sessionContextMap.remove(connectionId);
+        if (sessionContextOld != null) {
+            sessionContextCache.put(connectionId, sessionContextOld);
+        }
+        Acl aclOld = aclMap.remove(connectionId);
+        if (aclOld != null) {
+            aclCache.put(connectionId, aclOld);
+        }
+        activeConnections.remove(connectionId);
 
+        if (!isInternal) {
             String fullClientId = Utils.getFullClientId(sessionContext);
             SessionContext currentSessionContext = sessionContextMapByClient.get(fullClientId);
             //if no stealing link remove the context by client id
             //on a stealing link currentSessionContext could be null if the disconnect of the latest connected client happens before the others
             if (currentSessionContext == null) {
-                logger.warn("Cannot find session context by full client id: {}", fullClientId);
-                loginMetric.getSessionContextByClientIdFailure().inc();
+                logger.debug("Cannot find session context by full client id: {}", fullClientId);
+                loginMetric.getSessionContextByClientIdNotFound().inc();
             } else {
                 if (connectionId.equals(currentSessionContext.getConnectionId())) {
-                    //redundant assignment
-                    currentSessionContext = sessionContextMapByClient.remove(fullClientId);
-                    logger.info("Disconnect: NO stealing - remove session context by clientId: {} - connection id: {}", currentSessionContext.getClientId(), currentSessionContext.getConnectionId());
+                    sessionContextMapByClient.remove(fullClientId);
+                    logger.debug("Disconnect: NO stealing - remove session context by clientId: {} - connection id: {}",
+                            currentSessionContext.getClientId(), currentSessionContext.getConnectionId());
                 } else {
-                    logger.info("Disconnect: stealing - leave session context by clientId: {} - connection id: {}", currentSessionContext.getClientId(), currentSessionContext.getConnectionId());
+                    logger.info("Disconnect: stealing - leave session context by clientId: {} - connection id: {} (old connection id: {})",
+                            currentSessionContext.getClientId(), currentSessionContext.getConnectionId(), connectionId);
                 }
             }
+            if (sessionContext.isDevice()) {
+                loginMetric.getConnectedDevice().decrementAndGet();
+            }
             return currentSessionContext;
-        });
+        }
+        else {
+            return null;
+        }
     }
 
     public SessionContext getSessionContextByClientId(String fullClientId) {
         return sessionContextMapByClient.get(fullClientId);
     }
 
-    public SessionContext getSessionContextWithCacheFallback(String connectionId) {
-        SessionContext sessionContext = sessionContextMap.get(connectionId);
-        if (sessionContext == null) {
-            sessionContext = sessionContextCache.get(connectionId);
-        }
-        return sessionContext;
+    public SessionContext getSessionContextWithCacheFallback(String connectionId) throws Exception {
+        return runWithLock.run(LockType.CONNECTION_ID, connectionId, () -> {
+            SessionContext sessionContext = sessionContextMap.get(connectionId);
+            if (sessionContext == null) {
+                sessionContext = sessionContextCache.get(connectionId);
+            }
+            return sessionContext;
+        });
+    }
+
+    public <T> T callWithLock(LockType lockType, String key, Callable<T> callable) throws Exception {
+        return runWithLock.run(lockType, key, callable);
     }
 
     public SessionContext getSessionContext(String connectionId) {
@@ -268,9 +305,11 @@ public final class SecurityContext {
         return subject;
     }
 
-    public void updateStealingLinkAndIllegalState(AuthRequest authRequest, String connectionId, String oldConnectionId) {
-        authRequest.setStealingLink(isStealingLink(connectionId, oldConnectionId));
+    public boolean updateStealingLinkAndIllegalState(AuthRequest authRequest, String connectionId, String oldConnectionId) {
+        boolean isStealingLink = isStealingLink(connectionId, oldConnectionId);
+        authRequest.setStealingLink(isStealingLink);
         authRequest.setIllegalState(isIllegalState(authRequest));
+        return isStealingLink;
     }
 
     private boolean isStealingLink(String connectionId, String oldConnectionId) {
@@ -284,19 +323,19 @@ public final class SecurityContext {
     }
 
     //logger features
-    public void printReport(ActiveMQServer server, String caller, String connectionId) {
-        printReport(ReportType.Full, server, caller, connectionId);
+    public void printReport(ActiveMQServer server, String caller) {
+        printReport(ReportType.Full, server, caller);
     }
 
-    public void printCompactReport(ActiveMQServer server, String caller, String connectionId) {
-        printReport(ReportType.Compact, server, caller, connectionId);
+    public void printCompactReport(ActiveMQServer server, String caller) {
+        printReport(ReportType.Compact, server, caller);
     }
 
-    public void printDetailedServerReport(ActiveMQServer server, String caller, String connectionId) {
-        printReport(ReportType.DetailedServer, server, caller, connectionId);
+    public void printDetailedServerReport(ActiveMQServer server, String caller) {
+        printReport(ReportType.DetailedServer, server, caller);
     }
 
-    private void printReport(ReportType reportType, ActiveMQServer server, String caller, String connectionId) {
+    private void printReport(ReportType reportType, ActiveMQServer server, String caller) {
         StringBuilder builder = new StringBuilder();
         builder.append("\n").append(REPORT_HEADER).append("\n");
         switch (reportType) {
@@ -305,13 +344,13 @@ public final class SecurityContext {
                 builder.append(REPORT_SEPARATOR).append("\n");
                 appendSessionInfoReport(builder, server);
                 builder.append(REPORT_SEPARATOR).append("\n");
-                appendDetailedServerContextReport(builder, caller, connectionId);
+                appendDetailedServerContextReport(builder, caller, server);
                 break;
             case Compact:
                 appendServerContextReport(builder, server);
                 break;
             case DetailedServer:
-                appendDetailedServerContextReport(builder, caller, connectionId);
+                appendDetailedServerContextReport(builder, caller, server);
                 break;
             default:
                 break;
@@ -321,17 +360,17 @@ public final class SecurityContext {
     }
 
     private void appendServerContextReport(StringBuilder builder, ActiveMQServer server) {
-        builder.append("## Session count: ").append(server.getSessions().size()).
-                append(" - Connection count: ").append(server.getConnectionCount()).
-                append(" - Broker connections: ").append(server.getBrokerConnections().size()).append("\n");
-        builder.append("## session context: ").append(sessionContextMap.size()).append("\n");
-        builder.append("## session context by client: ").append(sessionContextMapByClient.size()).append("\n");
-        builder.append("## acl: ").append(aclMap.size()).append("\n");
-        builder.append("## connection: ").append(activeConnections.size()).append("\n");
+        builder.append(">>>     Session count: ").append(server.getSessions().size()).
+                append("        Connection count: ").append(server.getConnectionCount()).
+                append("        Broker connections: ").append(server.getBrokerConnections().size()).append("\n");
+        builder.append(">>>     Session context: ").append(sessionContextMap.size())
+               .append("        Session context by client: ").append(sessionContextMapByClient.size()).append("\n");
+        builder.append(">>>     Acl: ").append(aclMap.size())
+               .append("        Connection: ").append(activeConnections.size()).append("\n");
     }
 
     private void appendSessionInfoReport(StringBuilder builder, ActiveMQServer server) {
-        builder.append("## Sessions:").append("\n");
+        builder.append("        Sessions:").append("\n");
         Map<Object, Integer> sessionById = new HashMap<>();
         server.getSessions().forEach(session -> {
             Integer tmp = sessionById.get(session.getConnectionID());
@@ -341,17 +380,34 @@ public final class SecurityContext {
                 sessionById.put(session.getConnectionID(), new Integer(tmp.intValue() + 1));
             }
         });
-        sessionById.forEach((id, count) -> builder.append("##\tid:count ").append(id).append(":").append(count.intValue()).append("\n"));
+        sessionById.forEach((id, count) -> builder.append("        id:count ").append(id).append(":").append(count.intValue()).append("\n"));
     }
 
-    private void appendDetailedServerContextReport(StringBuilder builder, String caller, String connectionId) {
-        builder.append("## Security context: (caller: ").append(caller).append(" - connectionId: ").append(connectionId).append(")\n");
-        builder.append("## connection info by client id\n");
-        sessionContextMapByClient.forEach((key, sessionContext) -> builder.append("##\tclientId: ").append(key).append(" - ip: ").append(sessionContext.getClientIp()).append(" - conId: ").append(sessionContext.getConnectionId()).append("\tinternal: ").append(sessionContext.isInternal()).append("\n"));
-        builder.append("## connection info by connection id\n");
-        sessionContextMap.forEach((key, sessionContext) -> builder.append("##\tconId: ").append(key).append(" - clientId: ").append(sessionContext.getClientId()).append(" - ip: ").append(sessionContext.getClientIp()).append("\tinternal: ").append(sessionContext.isInternal()).append("\n"));
-        builder.append("## acl by connection id\n");
-        aclMap.forEach((key, acl) -> builder.append("##\tconnId: ").append(key).append("\n"));
+    private void appendDetailedServerContextReport(StringBuilder builder, String caller, ActiveMQServer server) {
+        builder.append(">>>     Security context: (caller: ").append(caller).append(")\n");
+        builder.append(">>>     Connection info by client id\n");
+        sessionContextMapByClient.forEach((key, sessionContext) ->
+            builder.append("                clientId: ").append(key).
+                append(" - ip: ").append(sessionContext.getClientIp()).
+                append(" - conId: ").append(sessionContext.getConnectionId()).
+                append("        internal: ").append(sessionContext.isInternal()).append("\n"));
+        builder.append("     Connection info by connection id\n");
+        sessionContextMap.forEach((key, sessionContext) ->
+            builder.append("                conId: ").append(key).
+                append(" - clientId: ").append(sessionContext.getClientId()).
+                append(" - ip: ").append(sessionContext.getClientIp()).
+                append("        internal: ").append(sessionContext.isInternal()).append("\n"));
+        builder.append("        Acl by connection id\n");
+        aclMap.forEach((key, acl) ->
+            builder.append("                connId: ").append(key).append("\n"));
+        builder.append("        Connection:");
+        server.getSessions().stream().forEach(session -> {
+            RemotingConnection remotingConnection = session.getRemotingConnection();
+            String connectionId = pluginUtility.getConnectionId(remotingConnection);
+            SessionContext sessionContext = getSessionContextByClientId(connectionId);
+            String connectionFullClientId = sessionContext != null ? Utils.getFullClientId(sessionContext) : "N/A";
+            builder.append("\n                Connection id: ").append(connectionId).append("        client Id: ").append(connectionFullClientId);
+        });
     }
 
 }

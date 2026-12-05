@@ -14,32 +14,6 @@ info:
 paths: {}
 
 components:
-  parameters:
-    connectionId:
-      name: connectionId
-      in: path
-      description: The ID of the Connection on which to perform the operation
-      schema:
-        $ref: '../openapi.yaml#/components/schemas/kapuaId'
-      required: true
-    connectionStatus:
-      name: status
-      in: query
-      description: The connection status to filter results
-      schema:
-        $ref: './deviceConnection.yaml#/components/schemas/connectionStatus'
-    clientIp:
-      name: clientIp
-      in: query
-      description: The client ip to filter results
-      schema:
-        type: string
-    protocol:
-      name: protocol
-      in: query
-      description: The connection protocol to filter results
-      schema:
-        type: string
   schemas:
     connection:
       allOf:
@@ -85,6 +59,7 @@ components:
             status: CONNECTED
             clientId: Client-Id-1
             userId: Ag
+            reservedUserId: Gd1BfeWwh3r
             allowUserChange: false
             userCouplingMode: INHERITED
             authenticationType: USER_PASS
@@ -148,6 +123,7 @@ components:
             modifiedOn: '2019-09-13T08:04:49.927Z'
             modifiedBy: Ag
             optlock: 17
+            reservedUserId: Gd1BfeWwh3r
             allowUserChange: false
             userCouplingMode: INHERITED
             authenticationType: USER_PASS

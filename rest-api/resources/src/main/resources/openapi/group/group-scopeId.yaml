@@ -20,9 +20,19 @@ paths:
       operationId: groupList
       parameters:
         - $ref: '../openapi.yaml#/components/parameters/scopeId'
+        - name: tagId
+          in: query
+          description: The Tag id to filter results
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/kapuaId'
         - name: name
           in: query
           description: The group name to filter results
+          schema:
+            type: string
+        - name: domain
+          in: query
+          description: The group target domain to filter results
           schema:
             type: string
         - $ref: '../openapi.yaml#/components/parameters/askTotalCount'

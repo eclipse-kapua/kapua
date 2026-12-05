@@ -22,6 +22,7 @@ import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import org.apache.commons.lang.ArrayUtils;
+import org.apache.http.HttpHost;
 import org.eclipse.kapua.KapuaException;
 import org.eclipse.kapua.commons.util.KapuaDateUtils;
 import org.eclipse.kapua.locator.KapuaLocator;
@@ -88,11 +89,12 @@ import org.eclipse.kapua.service.device.registry.Device;
 import org.eclipse.kapua.service.device.registry.DeviceCreator;
 import org.eclipse.kapua.service.device.registry.DeviceFactory;
 import org.eclipse.kapua.service.device.registry.DeviceRegistryService;
-import org.eclipse.kapua.service.elasticsearch.client.ElasticsearchClient;
-import org.eclipse.kapua.service.elasticsearch.client.ElasticsearchClientProvider;
-import org.eclipse.kapua.service.elasticsearch.client.exception.ClientException;
-import org.eclipse.kapua.service.elasticsearch.client.model.IndexRequest;
-import org.eclipse.kapua.service.elasticsearch.client.rest.ElasticsearchResourcePaths;
+import org.eclipse.kapua.service.storeengine.client.StoreEngineClientProvider;
+import org.eclipse.kapua.service.storeengine.client.StoreEngineClientWrapper;
+import org.eclipse.kapua.service.storeengine.client.exception.ClientException;
+import org.eclipse.kapua.service.storeengine.client.model.IndexRequest;
+import org.eclipse.kapua.service.storeengine.client.rest.ElasticsearchResourcePaths;
+import org.eclipse.kapua.plugin.devicestorage.provider.elasticsearch.ElasticsearchStoreEngineClient;
 import org.eclipse.kapua.service.storable.model.StorableListResult;
 import org.eclipse.kapua.service.storable.model.id.StorableId;
 import org.eclipse.kapua.service.storable.model.id.StorableIdFactory;
@@ -102,8 +104,15 @@ import org.eclipse.kapua.service.storable.model.query.StorableFetchStyle;
 import org.eclipse.kapua.service.storable.model.query.predicate.AndPredicate;
 import org.eclipse.kapua.service.storable.model.query.predicate.RangePredicate;
 import org.eclipse.kapua.service.storable.model.query.predicate.TermPredicate;
+import org.elasticsearch.action.search.SearchRequest;
+import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.client.Request;
+import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestClient;
+import org.elasticsearch.client.RestHighLevelClient;
+import org.elasticsearch.index.query.QueryBuilders;
+import org.elasticsearch.search.SearchHit;
+import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.junit.Assert;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -113,6 +122,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.text.DateFormat;
+import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -125,6 +135,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -136,6 +147,7 @@ public class DatastoreSteps extends TestBase {
     private static final String MESSAGE_COUNT_RESULT = "messageCountResult";
     private static final String DOUBLE = "double";
     private static final String LAST_ACCOUNT = "LastAccount";
+    private static final String LAST_ACCOUNT_ID = "LastAccountId";
     private static final String MESSAGE_QUERY = "messageQuery";
     private static final String DEVICE = "Device";
     private static final String DATE_FORMAT_HH_MM_SS = "HH:mm:ss dd/MM/yyyy";
@@ -257,7 +269,7 @@ public class DatastoreSteps extends TestBase {
 
     private DeviceFactory deviceFactory;
 
-    private ElasticsearchClient<?> elasticsearchClient;
+    private StoreEngineClientWrapper<?> storeEngineClientWrapper;
 
     private ChannelInfoFactory channelInfoFactory;
     private ClientInfoFactory clientInfoFactory;
@@ -296,7 +308,7 @@ public class DatastoreSteps extends TestBase {
         messageFactory = locator.getFactory(KapuaMessageFactory.class);
         storableIdFactory = locator.getFactory(StorableIdFactory.class);
         channelInfoRegistryService = locator.getService(ChannelInfoRegistryService.class);
-        elasticsearchClient = locator.getComponent(ElasticsearchClientProvider.class).getElasticsearchClient();
+        storeEngineClientWrapper = locator.getComponent(StoreEngineClientProvider.class).getStoreEngineClient();
         channelInfoFactory = locator.getFactory(ChannelInfoFactory.class);
         clientInfoFactory = locator.getFactory(ClientInfoFactory.class);
         messageStoreFactory = locator.getFactory(MessageStoreFactory.class);
@@ -317,7 +329,6 @@ public class DatastoreSteps extends TestBase {
     @Before
     public void beforeScenario(Scenario scenario) {
         updateScenario(scenario);
-
     }
 
     @After(value = "not (@setup or @teardown)", order = 10)
@@ -494,7 +505,9 @@ public class DatastoreSteps extends TestBase {
         for (CucMessageRange tmpMessage : messages) {
             Date startDate = KapuaDateUtils.parseDate(tmpMessage.getStartDate());
             Date endDate = KapuaDateUtils.parseDate(tmpMessage.getEndDate());
-            long stepSeconds = (endDate.getTime() - startDate.getTime()) / (1000L * (tmpMessage.getCount().longValue() - 1));
+            long stepSeconds = tmpMessage.getCount() > 1 ?
+                    (endDate.getTime() - startDate.getTime()) / (1000L * (tmpMessage.getCount().longValue() - 1)) :
+                    0;
             tmpCal.setTime(startDate);
             for (int cnt = 0; cnt < tmpMessage.getCount(); cnt++) {
                 tmpMsg = createTestMessage(
@@ -509,6 +522,78 @@ public class DatastoreSteps extends TestBase {
         }
 
         stepData.put(listKey, tmpList);
+    }
+
+    @And("Store messages {string} for {int} time(s) with message id {string} and wait time {int}")
+    public void storeMessagesWithMessageId(String listKey, int insertCount, String msgId, int waitTime) throws Exception {
+        List<KapuaDataMessage> tmpList = (List<KapuaDataMessage>)stepData.get(listKey);
+        for (KapuaDataMessage msg : tmpList) {
+            for (int i=0; i<insertCount; i++) {
+                logger.info("Store attempt {} for message with id {}", i, msgId);
+                if ("".equals(msgId)) {
+                    messageStoreService.store(msg);
+                }
+                else {
+                    messageStoreService.store(msg, msgId);
+                }
+                if (waitTime>0) {
+                    synchronized (this) {
+                        this.wait(waitTime * 1000);
+                    }
+                }
+            }
+        }
+    }
+
+    @Then("I query for messages and I found {int} message(s), {int} of them with UUID as id, and store the result as {string}")
+    public void foundMessagesAndStoreAs(int messageCount, int messageUUIDCount, String messageListName) throws Exception {
+        Map<String, Integer> messages = new HashMap<>();
+        RestHighLevelClient client = null;
+        try {
+            client = new RestHighLevelClient(
+                    RestClient.builder(new HttpHost("localhost", 9200, "http")));
+            SearchSourceBuilder searchSourceBuilder = new SearchSourceBuilder().
+                    query(QueryBuilders.matchAllQuery()).
+                    size(100).
+                    version(true);
+            SearchRequest searchRequest = new SearchRequest("*-message-*").source(searchSourceBuilder);
+            SearchResponse searchResponse = client.search(searchRequest, RequestOptions.DEFAULT);
+            int messageFound = 0;
+            int messageUUIDFound = 0;
+            for (SearchHit hit : searchResponse.getHits()) {
+                if (messages.put(hit.getId(), new Integer((int)hit.getVersion())) != null) {
+                    Assert.fail("More than one message found for message id " + hit.getId());
+                }
+                messageFound++;
+                try {
+                    UUID.fromString(hit.getId());
+                    messageUUIDFound++;
+                }
+                catch (IllegalArgumentException e) {
+                    //message with id set before store call, nothing to do
+                }
+            }
+            Assert.assertEquals("Wrong total message count", messageCount, messageFound);
+            Assert.assertEquals("Wrong total message count", messageUUIDCount, messageUUIDFound);
+        } catch (Exception e) {
+            Assert.fail(e.getMessage());
+        }
+        finally {
+            if (client!=null) {
+                client.close();
+            }
+        }
+        stepData.put(messageListName, messages);
+    }
+
+    @Then("I found a message with id {string} and version {int} from stored search {string}")
+    public void foundMessagesWithMessageIdAndVersion(String messageId, int version, String messageListName) throws Exception {
+        Map<String, Integer> messages = (Map<String, Integer>)stepData.get(messageListName);
+        messages.forEach((key, value) -> {
+            if (key.equals(messageId)) {
+                Assert.assertEquals("Wrong message version for message id " + messageId, version, value.intValue());
+            }
+        });
     }
 
     @And("I set the following metrics to the message {int} from the list {string}")
@@ -688,7 +773,7 @@ public class DatastoreSteps extends TestBase {
         }
         Request request = new Request("POST", index + ElasticsearchResourcePaths.getBulkPath());
         request.setJsonEntity(body.toString());
-        RestClient cl = (RestClient)elasticsearchClient.getClient();
+        RestClient cl = ((ElasticsearchStoreEngineClient) storeEngineClientWrapper.getClient()).unwrap();
         cl.performRequest(request);
     }
 
@@ -1594,9 +1679,112 @@ public class DatastoreSteps extends TestBase {
         try {
             String[] indexes = KapuaLocator.getInstance().getComponent(DatastoreUtils.class).filterIndexesTemporalWindow(getDataIndexesByAccount(getCurrentScopeId()), KapuaDateUtils.parseDate(fromDate).toInstant(),
                     KapuaDateUtils.parseDate(toDate).toInstant(), null);
-            elasticsearchClient.deleteIndexes(indexes);
+            storeEngineClientWrapper.deleteIndexes(indexes);
         } catch (Exception ex) {
             verifyException(ex);
+        }
+    }
+
+    @Given("I store a message with clientId {string} on topic {string} with timestamp now and metrics")
+    public void storeMessageOnTopicTimestampMetric(String clientId, String topic, List<CucMetric> cucMetrics) throws ClassNotFoundException, ParseException, KapuaException {
+        storeMessageOnTopicTimestampMetric(clientId, topic, new Date(), cucMetrics);
+    }
+
+    @Given("I store a message with clientId {string} on topic {string} with timestamp {string} and metrics")
+    public void storeMessageOnTopicTimestampMetric(String clientId, String topic, String timestamp, List<CucMetric> cucMetrics) throws ClassNotFoundException, ParseException, KapuaException {
+
+       storeMessageOnTopicTimestampMetric(
+               clientId,
+               topic,
+               KapuaDateUtils.parseDate(timestamp),
+               cucMetrics
+       );
+    }
+
+    public void storeMessageOnTopicTimestampMetric(String clientId, String topic, Date timestamp, List<CucMetric> cucMetrics) throws ClassNotFoundException, ParseException, KapuaException {
+        KapuaId currentAccountId = (KapuaId) stepData.get(LAST_ACCOUNT_ID);
+
+        // Build channel
+        KapuaDataChannel kapuaDataChannel = dataMessageFactory.newKapuaDataChannel();
+        kapuaDataChannel.setSemanticParts(Arrays.asList(topic.split("/")));
+
+        // Build payload
+        KapuaDataPayload kapuaDataPayload = dataMessageFactory.newKapuaDataPayload();
+
+        for (CucMetric cucMetric : cucMetrics) {
+            kapuaDataPayload.getMetrics().put(cucMetric.getMetric(), cucMetric.getValueCasted());
+        }
+
+        // Build message
+        KapuaDataMessage datastoreMessageCreator = dataMessageFactory.newKapuaDataMessage();
+        datastoreMessageCreator.setScopeId(currentAccountId);
+        datastoreMessageCreator.setClientId(clientId);
+        datastoreMessageCreator.setCapturedOn(timestamp);
+        datastoreMessageCreator.setReceivedOn(timestamp);
+        datastoreMessageCreator.setSentOn(timestamp);
+        datastoreMessageCreator.setChannel(kapuaDataChannel);
+        datastoreMessageCreator.setPayload(kapuaDataPayload);
+
+        StorableId datastoreMessageId = messageStoreService.store(datastoreMessageCreator);
+
+        stepData.put("lastDatastoreMessageCreator", datastoreMessageCreator);
+        stepData.put("lastStoredMessageId", datastoreMessageId);
+    }
+
+    @When("searching for the last DatastoreMessage stored")
+    public void searchLastDatastoreMessageStored() throws KapuaException {
+        Account account = (Account) stepData.get(LAST_ACCOUNT);
+        StorableId msgId = (StorableId) stepData.get("lastStoredMessageId");
+
+        DatastoreMessage lastDatastoreMessateStored = messageStoreService.find(account.getId(), msgId, StorableFetchStyle.SOURCE_FULL);
+        stepData.put("lastDatastoreMessageStored", lastDatastoreMessateStored);
+    }
+
+    @Then("verify last DatastoreMessage stored exist")
+    public void verifyLastDatastoreMessageStoredExists() {
+        Assert.assertNotNull("lastStoredDatastoreMessage", stepData.get("lastDatastoreMessageStored"));
+    }
+
+    @Then("verify the last stored message matches the last DatastoreMessageCreator")
+    public void lastMessageStoredMatchedCreator() {
+        KapuaDataMessage datastoreMessageCreator = (KapuaDataMessage) stepData.get("lastDatastoreMessageCreator");
+        DatastoreMessage lastDatastoreMessageStored = (DatastoreMessage) stepData.get("lastDatastoreMessageStored");
+
+        // Verify Message
+        Assert.assertNotNull("datastoreMessageCreator", datastoreMessageCreator);
+        Assert.assertNotNull("lastDatastoreMessageStored", lastDatastoreMessageStored);
+        Assert.assertEquals(datastoreMessageCreator.getClientId(), lastDatastoreMessageStored.getClientId());
+        Assert.assertEquals(datastoreMessageCreator.getCapturedOn(), lastDatastoreMessageStored.getCapturedOn());
+
+        // Verify Channel
+        KapuaDataChannel datastoreChannelCreator = datastoreMessageCreator.getChannel();
+        KapuaDataChannel lastDatastoreChannelStored = lastDatastoreMessageStored.getChannel();
+        Assert.assertNotNull("datastoreChannelCreator", datastoreChannelCreator);
+        Assert.assertNotNull("lastDatastoreChannelStored", lastDatastoreChannelStored);
+        Assert.assertEquals(datastoreChannelCreator.toPathString(), lastDatastoreChannelStored.toPathString());
+
+        // Verify Payload
+        KapuaPayload datastorePayloadCreator = datastoreMessageCreator.getPayload();
+        KapuaPayload lastDatastorePayload = lastDatastoreMessageStored.getPayload();
+        Assert.assertNotNull("datastorePayloadCreator", datastorePayloadCreator);
+        Assert.assertNotNull("lastDatastorePayload", lastDatastorePayload);
+        Assert.assertEquals(datastorePayloadCreator.getBody(), lastDatastorePayload.getBody());
+
+        for (Map.Entry<String, Object> metricCreator : datastorePayloadCreator.getMetrics().entrySet()) {
+            Object lastMetricStored = lastDatastorePayload.getMetrics().get(metricCreator.getKey());
+
+            Assert.assertNotNull("lastMetricStored." + metricCreator.getKey(), lastMetricStored);
+            Assert.assertEquals(metricCreator.getValue().getClass(), lastMetricStored.getClass());
+
+            if (metricCreator.getValue().getClass().isArray() ) {
+                Assert.assertArrayEquals(
+                        new Object[]{metricCreator.getValue()},
+                        new Object[]{lastMetricStored}
+                );
+            }
+            else {
+                Assert.assertEquals(metricCreator.getValue(), lastMetricStored);
+            }
         }
     }
 
@@ -2270,7 +2458,7 @@ public class DatastoreSteps extends TestBase {
     }
 
     private String[] getDataIndexesByAccount(KapuaId scopeId) throws ClientException {
-        return elasticsearchClient.findIndexes(new IndexRequest(scopeId.toStringId() + "-data-message-*")).getIndexes();
+        return storeEngineClientWrapper.findIndexes(new IndexRequest(scopeId.toStringId() + "-data-message-*")).getIndexes();
     }
 
     private void setDatastoreIndexingWindowOption(String windowOption) {

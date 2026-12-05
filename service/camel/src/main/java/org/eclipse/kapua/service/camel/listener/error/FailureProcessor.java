@@ -16,6 +16,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.eclipse.kapua.KapuaUnauthenticatedException;
 import org.eclipse.kapua.service.camel.application.MetricsCamel;
+import org.eclipse.kapua.service.client.message.MessageConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,14 +31,19 @@ public class FailureProcessor implements Processor {
     private static final Logger logger = LoggerFactory.getLogger(FailureProcessor.class);
 
     private MetricsCamel metricsCamel;
+    private ObjectSerializer objectSerializer;
 
     @Inject
-    public FailureProcessor(MetricsCamel metricsCamel) {
+    public FailureProcessor(ObjectSerializer objectSerializer, MetricsCamel metricsCamel) {
+        this.objectSerializer = objectSerializer;
         this.metricsCamel = metricsCamel;
     }
 
     @Override
     public void process(Exchange exchange) throws Exception {
+        //first mark the message as dlq ready
+        //TODO refactor to get value from a common module
+        exchange.getMessage().setHeader(MessageConstants.HEADER_KAPUA_MESSAGE_TYPE, "DLQ");
         if (isUnauthenticatedException(exchange)) {
             if (logger.isDebugEnabled()) {
                 logger.debug("Detected unauthenticated error on message processing retry!");
@@ -46,6 +52,7 @@ public class FailureProcessor implements Processor {
         } else {
             metricsCamel.getGenericError().inc();
         }
+        exchange.getMessage().setBody(objectSerializer.convertToBytes(exchange.getMessage().getBody()));
     }
 
     private boolean isUnauthenticatedException(Exchange exchange) {

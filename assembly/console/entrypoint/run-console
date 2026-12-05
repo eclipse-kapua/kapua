@@ -1,6 +1,6 @@
 #!/bin/sh
 ################################################################################
-#    Copyright (c) 2017, 2022 Red Hat Inc and others
+#    Copyright (c) 2017, 2025 Red Hat Inc and others
 #
 #    This program and the accompanying materials are made
 #    available under the terms of the Eclipse Public License 2.0
@@ -63,6 +63,9 @@ test -n "${MFA_TRUST_KEY_DURATION}" && JAVA_OPTS="${JAVA_OPTS} -Dauthentication.
 # Device Mannagement Configurations
 : DEVICE_MANAGEMENT_RESPONSE_STACKTRACE_SHOW=${DEVICE_MANAGEMENT_RESPONSE_STACKTRACE_SHOW:=false }
 test -n "${DEVICE_MANAGEMENT_RESPONSE_STACKTRACE_SHOW}" && JAVA_OPTS="${JAVA_OPTS} -Ddevice.management.response.stacktrace.show=${DEVICE_MANAGEMENT_RESPONSE_STACKTRACE_SHOW}"
+
+# Secure Cookie
+test -n "${SECURE_COOKIE}" && JAVA_OPTS="${JAVA_OPTS} -Dconsole.cookie.secure=${SECURE_COOKIE}"
 
 export JAVA_OPTS
 

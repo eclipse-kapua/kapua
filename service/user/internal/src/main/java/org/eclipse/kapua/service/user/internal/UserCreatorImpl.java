@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2016, 2025 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -20,6 +20,8 @@ import org.eclipse.kapua.service.user.UserStatus;
 import org.eclipse.kapua.service.user.UserType;
 
 import java.util.Date;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * {@link UserCreator} implementation.
@@ -29,6 +31,9 @@ import java.util.Date;
 public class UserCreatorImpl extends AbstractKapuaNamedEntityCreator<User> implements UserCreator {
 
     private static final long serialVersionUID = 4664940282892151008L;
+
+    private Set<KapuaId> groupIds;
+    private Set<KapuaId> tagIds;
 
     private UserStatus status;
     private String displayName;
@@ -52,8 +57,36 @@ public class UserCreatorImpl extends AbstractKapuaNamedEntityCreator<User> imple
         setUserType(UserType.INTERNAL);
     }
 
+    @Override
+    public Set<KapuaId> getGroupIds() {
+        if (groupIds == null) {
+            groupIds = new HashSet<>();
+        }
+
+        return groupIds;
+    }
+
+    @Override
+    public void setGroupIds(Set<KapuaId> groupIds) {
+        this.groupIds = groupIds;
+    }
+
     public UserCreatorImpl(KapuaId scopeId) {
         this(scopeId, null);
+    }
+
+    @Override
+    public Set<KapuaId> getTagIds() {
+        if (tagIds == null) {
+            tagIds = new HashSet<>();
+        }
+
+        return tagIds;
+    }
+
+    @Override
+    public void setTagIds(Set<KapuaId> tagIds) {
+        this.tagIds = tagIds;
     }
 
     @Override

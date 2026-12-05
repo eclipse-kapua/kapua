@@ -14,20 +14,11 @@ info:
 paths: { }
 
 components:
-  parameters:
-    userId:
-      name: userId
-      in: path
-      description: The ID of the User on which to perform the operation
-      schema:
-        $ref: '../openapi.yaml#/components/schemas/kapuaId'
-      required: true
   schemas:
     user:
       allOf:
         - $ref: '../openapi.yaml#/components/schemas/kapuaNamedEntity'
         - $ref: '#/components/schemas/userCreator'
-        - type: object
           example:
             $ref: '#/components/examples/user/value'
     userCreator:
@@ -35,6 +26,16 @@ components:
         - $ref: '../openapi.yaml#/components/schemas/kapuaNamedEntityCreator'
         - type: object
           properties:
+            groupIds:
+              type: array
+              items:
+                allOf:
+                  - $ref: '../openapi.yaml#/components/schemas/kapuaId'
+            tagIds:
+              type: array
+              items:
+                allOf:
+                  - $ref: '../openapi.yaml#/components/schemas/kapuaId'
             status:
               type: string
               enum:

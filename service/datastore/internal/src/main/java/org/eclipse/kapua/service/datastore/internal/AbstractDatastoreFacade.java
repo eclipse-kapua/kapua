@@ -28,8 +28,12 @@ public abstract class AbstractDatastoreFacade {
         this.configProvider = configProvider;
     }
 
+    protected MessageStoreConfiguration getConfigurationFromCache(KapuaId scopeId) throws ConfigurationException {
+        return configProvider.getConfigurationFromCache(scopeId);
+    }
+
     protected boolean isDatastoreServiceEnabled(KapuaId scopeId) throws ConfigurationException {
-        MessageStoreConfiguration messageStoreConfiguration = configProvider.getConfiguration(scopeId);
+        MessageStoreConfiguration messageStoreConfiguration = getConfigurationFromCache(scopeId);
         long ttl = messageStoreConfiguration.getDataTimeToLiveMilliseconds();
 
         return messageStoreConfiguration.getDataStorageEnabled() && ttl != MessageStoreConfiguration.DISABLED;

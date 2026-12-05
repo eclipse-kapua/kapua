@@ -28,7 +28,7 @@ import org.eclipse.kapua.service.datastore.internal.model.query.MetricInfoQueryI
 import org.eclipse.kapua.service.datastore.model.MetricInfo;
 import org.eclipse.kapua.service.datastore.model.MetricInfoListResult;
 import org.eclipse.kapua.service.datastore.model.query.MetricInfoQuery;
-import org.eclipse.kapua.service.elasticsearch.client.exception.ClientException;
+import org.eclipse.kapua.service.storeengine.client.exception.ClientException;
 import org.eclipse.kapua.service.storable.exception.MappingException;
 import org.eclipse.kapua.service.storable.model.id.StorableId;
 import org.eclipse.kapua.service.storable.model.id.StorableIdFactory;
@@ -94,9 +94,8 @@ public class MetricInfoRegistryFacadeImpl extends AbstractDatastoreFacade implem
         String metricInfoId = MetricInfoField.getOrDeriveId(metricInfo.getId(), metricInfo);
         StorableId storableId = storableIdFactory.newStorableId(metricInfoId);
 
-        // Store channel. Look up channel in the cache, and cache it if it doesn't exist
+        // Store metric. Look up metric in the cache, and cache it if it doesn't exist
         if (!datastoreCacheManager.getMetricsCache().get(metricInfoId)) {
-            // fix #REPLACE_ISSUE_NUMBER
             MetricInfo storedField = doFind(metricInfo.getScopeId(), storableId);
             if (storedField == null) {
                 repository.upsert(metricInfoId, metricInfo);

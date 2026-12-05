@@ -14,6 +14,7 @@ package org.eclipse.kapua.service.device.registry.steps;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import org.eclipse.kapua.kura.simulator.proto.KuraPayloadProto;
+import org.eclipse.kapua.qa.common.BasicSteps;
 import org.eclipse.kapua.qa.common.Suppressed;
 import org.eclipse.kapua.service.device.call.message.kura.KuraPayload;
 import org.eclipse.kapua.service.device.call.message.kura.app.request.KuraRequestPayload;
@@ -74,7 +75,9 @@ public class KuraDevice implements MqttCallback {
     private String inventoryExecInventoryBundleStop;
     private String inventoryGetInventoryContainerEntries;
     private String inventoryExecInventoryContainerStart;
+    private String inventoryGetInventoryImagesEntries;
     private String inventoryExecInventoryContainerStop;
+    private String inventoryDeleteInventoryImage;
     private String inventoryGetInventorySystemPackagesEntries;
     private String inventoryGetInventoryPackagesEntries;
 
@@ -88,45 +91,49 @@ public class KuraDevice implements MqttCallback {
     private String keystorePostKeystoresEntriesCsr;
     private String keystoreDelKeystoresEntries;
 
+    private String wiresGetEntries;
+    private String wiresPutEntries;
+    private String wiresDeleteEntries;
+
     /**
      * URI of mqtt broker.
      */
-    private static final String BROKER_URI = "tcp://localhost:1883";
+    private static final String DEFAULT_BROKER_URI = "tcp://localhost:1883";
 
     /**
      * Mocked Kura device client id.
      */
-    private static final String CLIENT_ID_RPIONE3 = "rpione3";
+    private static final String DEFAULT_CLIENT_ID_RPIONE3 = "rpione3";
 
     /**
      * User with which Mocked Kura device is connecting to Cloud service.
      */
-    private static final String CLIENT_USER = "kapua-broker";
+    private static final String DEFAULT_CLIENT_USER = BasicSteps.KAPUA_BROKER_USERNAME;
 
     /**
      * Mocked Kura device password while connecting to Cloud service.
      */
-    private static final String CLIENT_PASSWORD = "kapua-password";
+    private static final String DEFAULT_CLIENT_PASSWORD = BasicSteps.KAPUA_BROKER_PASSWORD;
 
     /**
      * User under which Kura device is listening for messages.
      */
-    private static final String SERVER_USER = "kapua-sys";
+    private static final String DEFAULT_SERVER_USER = "kapua-sys";
 
     /**
      * Password for system user under which Kura is listening form messages.
      */
-    private static final String SERVER_PASSWORD = "kapua-password";
+    private static final String DEFAULT_SERVER_PASSWORD = "kapua-password";
 
     /**
      * Account under which Kura device is registered.
      */
-    private static final String CLIENT_ACCOUNT = "kapua-sys";
+    private static final String DEFAULT_CLIENT_ACCOUNT = "kapua-sys";
 
     /**
      * Kapua system topic and everything under it as mqtt filter.
      */
-    private static final String TOPIC_FILTER = "$EDC/#";
+    private static final String DEFAULT_TOPIC_FILTER = "$EDC/#";
 
     /**
      * Default quality of service - mqtt.
@@ -142,7 +149,14 @@ public class KuraDevice implements MqttCallback {
      * Mqtt client form listening from messages on Mocked Kura device.
      */
     private MqttClient subscribedClient;
+    private String brokerUri;
     private String clientId;
+    private String clientUser;
+    private String clientPassword;
+    private String clientAccount;
+    private String serverUser;
+    private String serverPassword;
+    private String topicFilter;
 
     public boolean bundleStateChanged;
     public boolean configurationChanged;
@@ -159,6 +173,21 @@ public class KuraDevice implements MqttCallback {
     public int keystoreInstalledKeypair;
 
     public KuraDevice() {
+        this(DEFAULT_BROKER_URI, DEFAULT_CLIENT_ID_RPIONE3,
+                DEFAULT_CLIENT_USER, DEFAULT_CLIENT_PASSWORD);
+    }
+
+    public KuraDevice(String brokerUri, String clientId,
+            String clientUser, String clientPassword) {
+        this.brokerUri = brokerUri;
+        this.clientId = clientId;
+        this.clientUser = clientUser;
+        this.clientPassword = clientPassword;
+        this.clientAccount = DEFAULT_CLIENT_ACCOUNT;
+        this.serverUser = DEFAULT_SERVER_USER;
+        this.serverPassword = DEFAULT_SERVER_PASSWORD;
+        this.topicFilter = DEFAULT_TOPIC_FILTER;
+
         // ASSET-V1
         assetExecRead = "$EDC/kapua-sys/rpione3/ASSET-V1/EXEC/read";
         assetExecWrite = "$EDC/kapua-sys/rpione3/ASSET-V1/EXEC/write";
@@ -187,8 +216,10 @@ public class KuraDevice implements MqttCallback {
         inventoryExecInventoryBundleStart = "$EDC/kapua-sys/rpione3/INVENTORY-V1/EXEC/bundles/_start";
         inventoryExecInventoryBundleStop = "$EDC/kapua-sys/rpione3/INVENTORY-V1/EXEC/bundles/_stop";
         inventoryGetInventoryContainerEntries = "$EDC/kapua-sys/rpione3/INVENTORY-V1/GET/containers";
+        inventoryGetInventoryImagesEntries = "$EDC/kapua-sys/rpione3/INVENTORY-V1/GET/images";
         inventoryExecInventoryContainerStart = "$EDC/kapua-sys/rpione3/INVENTORY-V1/EXEC/containers/_start";
         inventoryExecInventoryContainerStop = "$EDC/kapua-sys/rpione3/INVENTORY-V1/EXEC/containers/_stop";
+        inventoryDeleteInventoryImage = "$EDC/kapua-sys/rpione3/INVENTORY-V1/EXEC/images/_delete";
         inventoryGetInventorySystemPackagesEntries = "$EDC/kapua-sys/rpione3/INVENTORY-V1/GET/systemPackages";
         inventoryGetInventoryPackagesEntries = "$EDC/kapua-sys/rpione3/INVENTORY-V1/GET/deploymentPackages";
 
@@ -202,7 +233,9 @@ public class KuraDevice implements MqttCallback {
         keystorePostKeystoresEntriesCsr = "$EDC/kapua-sys/rpione3/KEYS-V1/POST/keystores/entries/csr";
         keystoreDelKeystoresEntries = "$EDC/kapua-sys/rpione3/KEYS-V1/DEL/keystores/entries";
 
-        clientId = CLIENT_ID_RPIONE3;
+        wiresGetEntries = "$EDC/kapua-sys/rpione3/WIRE-V1/GET/graph/snapshot";
+        wiresPutEntries = "$EDC/kapua-sys/rpione3/WIRE-V1/PUT/graph/snapshot";
+        wiresDeleteEntries = "$EDC/kapua-sys/rpione3/WIRE-V1/DEL/graph";
 
         mqttClientSetup();
     }
@@ -247,17 +280,19 @@ public class KuraDevice implements MqttCallback {
      */
     public void mqttClientConnect() {
         MqttConnectOptions clientOpts = new MqttConnectOptions();
-        clientOpts.setUserName(CLIENT_USER);
-        clientOpts.setPassword(CLIENT_PASSWORD.toCharArray());
+        clientOpts.setUserName(clientUser);
+        clientOpts.setPassword(clientPassword.toCharArray());
+        clientOpts.setAutomaticReconnect(true);
 
         MqttConnectOptions serverOpts = new MqttConnectOptions();
-        serverOpts.setUserName(SERVER_USER);
-        serverOpts.setPassword(SERVER_PASSWORD.toCharArray());
+        serverOpts.setUserName(serverUser);
+        serverOpts.setPassword(serverPassword.toCharArray());
+        serverOpts.setAutomaticReconnect(true);
 
         try {
             mqttClient.connect(clientOpts);
             subscribedClient.connect(serverOpts);
-            subscribedClient.subscribe(TOPIC_FILTER, QOS);
+            subscribedClient.subscribe(topicFilter, QOS);
         } catch (MqttException me) {
             LOG.error("Error while connecting KuraDevice!", me);
         }
@@ -271,8 +306,8 @@ public class KuraDevice implements MqttCallback {
      */
     public void mqttClientSetup() {
         try {
-            mqttClient = new MqttClient(BROKER_URI, CLIENT_ID_RPIONE3, new MemoryPersistence());
-            subscribedClient = new MqttClient(BROKER_URI, MqttClient.generateClientId(), new MemoryPersistence());
+            mqttClient = new MqttClient(brokerUri, clientId, new MemoryPersistence());
+            subscribedClient = new MqttClient(brokerUri, MqttClient.generateClientId(), new MemoryPersistence());
         } catch (MqttException me) {
             LOG.error("Error while setting up KuraDevice!", me);
         }
@@ -302,8 +337,8 @@ public class KuraDevice implements MqttCallback {
 
             assetExecWrite = $EDC_KAPUA_SYS + clientId + "/ASSET-V1/EXEC/write";
 
-            mqttClient = new MqttClient(BROKER_URI, clientId, new MemoryPersistence());
-            subscribedClient = new MqttClient(BROKER_URI, MqttClient.generateClientId(), new MemoryPersistence());
+            mqttClient = new MqttClient(brokerUri, clientId, new MemoryPersistence());
+            subscribedClient = new MqttClient(brokerUri, MqttClient.generateClientId(), new MemoryPersistence());
         } catch (MqttException me) {
             LOG.error("Error while setting up KuraDevice!", me);
         }
@@ -394,14 +429,14 @@ public class KuraDevice implements MqttCallback {
             if (topic.equals(assetExecRead)) {
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + "/ASSET-V1/REPLY/" + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + "/ASSET-V1/REPLY/" + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource(assetStateChanged ? "/mqtt/KapuaPool-client-id_ASSET-V1_READ_req-id_assets_updated_assets.mqtt" : "/mqtt/KapuaPool-client-id_ASSET-V1_READ_req-id_assets.mqtt").toURI()));
 
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
             } else if (topic.equals(assetExecWrite)) {
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + "/ASSET-V1/REPLY/" + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + "/ASSET-V1/REPLY/" + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/KapuaPool-client-id_ASSET-V1_WRITE_req-id_assets.mqtt").toURI()));
 
                 assetStateChanged = true;
@@ -421,7 +456,7 @@ public class KuraDevice implements MqttCallback {
 
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + "/CMD-V1/REPLY/" + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + "/CMD-V1/REPLY/" + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/KapuaPool-client-id_CMD-V1_REPLY_req-id_command.mqtt").toURI()));
 
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
@@ -430,116 +465,172 @@ public class KuraDevice implements MqttCallback {
             else if (topic.equals(confGetConfigurations)) {
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + "/CONF-V1/REPLY/" + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + "/CONF-V1/REPLY/" + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource(configurationChanged ? "/mqtt/KapuaPool-client-id_CONF-V1_REPLY_req-id_updated_configurations.mqtt" : "/mqtt/KapuaPool-client-id_CONF-V1_REPLY_req-id_inital_configurations.mqtt").toURI()));
 
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
             } else if (topic.equals(confPutConfigurations)) {
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + "/CONF-V1/REPLY/" + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + "/CONF-V1/REPLY/" + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/KapuaPool-client-id_CONF-V1_PUT_configurations.mqtt").toURI()));
 
                 configurationChanged = true;
+                mqttClient.publish(responseTopic, responsePayload, 0, false);
+            }
+            //WIRE-V1
+            else if (topic.equals(wiresGetEntries)) {
+                callbackParam = extractCallback(requestPayload);
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + "/WIRE-V1/REPLY/" + callbackParam.getRequestId();
+
+                byte[] responseBody = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/WIRES-V1_GET_wires_configuration_reply.json").toURI()));
+                KuraPayload kuraResponsePayload = new KuraPayload();
+                kuraResponsePayload.setBody(responseBody);
+                kuraResponsePayload.getMetrics().put("response.code", 200);
+                responsePayload = kuraResponsePayload.toByteArray();
+
+                mqttClient.publish(responseTopic, responsePayload, 0, false);
+            } else if (topic.equals(wiresPutEntries)) {
+                callbackParam = extractCallback(requestPayload);
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + "/WIRE-V1/REPLY/" + callbackParam.getRequestId();
+                KuraPayload kuraResponsePayload = new KuraPayload();
+                kuraResponsePayload.getMetrics().put("response.code", 200);
+                responsePayload = kuraResponsePayload.toByteArray();
+
+                mqttClient.publish(responseTopic, responsePayload, 0, false);
+            } else if (topic.equals(wiresDeleteEntries)) {
+                callbackParam = extractCallback(requestPayload);
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + "/WIRE-V1/REPLY/" + callbackParam.getRequestId();
+                KuraPayload kuraResponsePayload = new KuraPayload();
+                kuraResponsePayload.getMetrics().put("response.code", 200);
+                responsePayload = kuraResponsePayload.toByteArray();
+
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
             }
             // DEPLOY-V2
             else if (topic.equals(deployGetPackages)) {
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource(packageListChanged ? "/mqtt/KapuaPool-client-id_DEPLOY-V2_REPLY_req-id_packages_updated_list.mqtt" : (packageListChangedAfterUninstall == true ? "/mqtt/KapuaPoolClient-id_DEPLOY_V2_REPLY_package_list_after_uninstall.mqtt" : "/mqtt/KapuaPool-client-id_DEPLOY-V2_REPLY_req-id_packages_initial_list.mqtt")).toURI()));
 
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
             } else if (topic.equals(deployExecDownload)) {
                 callbackParam = extractCallback(requestPayload);
-                KuraPayload kuraPayloadInitial = new KuraPayload();
-                kuraPayloadInitial.readFromByteArray(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
-                KuraPayload customKuraPayload1 = new KuraPayload();
-                customKuraPayload1.setTimestamp(new Date());
-                customKuraPayload1.getMetrics().put("response.code", 200);
-                responsePayload = customKuraPayload1.toByteArray();
-                mqttClient.publish(responseTopic, responsePayload, 0, false);
-                Thread.sleep(100);
+                KuraPayload kuraRequestPayload = new KuraPayload();
+                kuraRequestPayload.readFromByteArray(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_NOTIFY + clientId + "/download";
-                KuraPayload customKuraPayload2 = new KuraPayload();
-                customKuraPayload2.setTimestamp(new Date());
-                customKuraPayload2.getMetrics().put(JOB_ID, kuraPayloadInitial.getMetrics().get(JOB_ID));
-                customKuraPayload2.getMetrics().put(CLIENT_ID, clientId);
-                customKuraPayload2.getMetrics().put("dp.download.progress", 50);
-                customKuraPayload2.getMetrics().put("dp.download.size", 20409);
-                customKuraPayload2.getMetrics().put("dp.download.status", "IN_PROGRESS");
-                customKuraPayload2.getMetrics().put("dp.download.index", 0);
-                responsePayload = customKuraPayload2.toByteArray();
-                mqttClient.publish(responseTopic, responsePayload, 0, false);
-                Thread.sleep(100);
+                // Reply
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_NOTIFY + clientId + "/download";
-                KuraPayload customKuraPayload3 = new KuraPayload();
-                customKuraPayload3.setTimestamp(new Date());
-                customKuraPayload3.getMetrics().put(JOB_ID, kuraPayloadInitial.getMetrics().get(JOB_ID));
-                customKuraPayload3.getMetrics().put(CLIENT_ID, clientId);
-                customKuraPayload3.getMetrics().put("dp.download.progress", 100);
-                customKuraPayload3.getMetrics().put("dp.download.size", 20409);
-                customKuraPayload3.getMetrics().put("dp.download.status", COMPLETED);
-                customKuraPayload3.getMetrics().put("dp.download.index", 0);
-                responsePayload = customKuraPayload3.toByteArray();
-                mqttClient.publish(responseTopic, responsePayload, 0, false);
-                Thread.sleep(100);
+                KuraPayload replyKuraResponsePayload = new KuraPayload();
+                replyKuraResponsePayload.setTimestamp(new Date());
+                replyKuraResponsePayload.getMetrics().put("response.code", 200);
+                responsePayload = replyKuraResponsePayload.toByteArray();
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_NOTIFY + clientId + "/install";
-                KuraPayload customKuraPayload4 = new KuraPayload();
-                customKuraPayload4.setTimestamp(new Date());
-                customKuraPayload4.getMetrics().put("dp.name", "Example Publisher-1.0.300.dp");
-                customKuraPayload4.getMetrics().put(JOB_ID, kuraPayloadInitial.getMetrics().get(JOB_ID));
-                customKuraPayload4.getMetrics().put("dp.install.progress", 100);
-                customKuraPayload4.getMetrics().put("dp.install.status", COMPLETED);
-                customKuraPayload4.getMetrics().put(CLIENT_ID, clientId);
-                responsePayload = customKuraPayload4.toByteArray();
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
+                Thread.sleep(1000);
+
+                // Download Notification 25%
+                String downloadNotifyTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_NOTIFY + clientId + "/download";
+
+                KuraPayload downloadNotifyPayload = new KuraPayload();
+                downloadNotifyPayload.setTimestamp(new Date());
+                downloadNotifyPayload.getMetrics().put(CLIENT_ID, clientId);
+                downloadNotifyPayload.getMetrics().put(JOB_ID, kuraRequestPayload.getMetrics().get(JOB_ID));
+                downloadNotifyPayload.getMetrics().put("dp.download.progress", 25);
+                downloadNotifyPayload.getMetrics().put("dp.download.size", 20409);
+                downloadNotifyPayload.getMetrics().put("dp.download.status", "IN_PROGRESS");
+                downloadNotifyPayload.getMetrics().put("dp.download.index", 0);
+                responsePayload = downloadNotifyPayload.toByteArray();
+
+                mqttClient.publish(downloadNotifyTopic, responsePayload, 0, false);
+                Thread.sleep(1000);
+
+                // Download Notification 50%
+                downloadNotifyPayload.setTimestamp(new Date());
+                downloadNotifyPayload.getMetrics().put("dp.download.progress", 50);
+                responsePayload = downloadNotifyPayload.toByteArray();
+
+                mqttClient.publish(downloadNotifyTopic, responsePayload, 0, false);
+                Thread.sleep(1000);
+
+                // Download Notification 75%
+                downloadNotifyPayload.setTimestamp(new Date());
+                downloadNotifyPayload.getMetrics().put("dp.download.progress", 75);
+                responsePayload = downloadNotifyPayload.toByteArray();
+
+                mqttClient.publish(downloadNotifyTopic, responsePayload, 0, false);
+                Thread.sleep(1000);
+
+                // Download Notification 100%
+                downloadNotifyPayload.setTimestamp(new Date());
+                downloadNotifyPayload.getMetrics().put("dp.download.progress", 100);
+                downloadNotifyPayload.getMetrics().put("dp.download.status", COMPLETED);
+                responsePayload = downloadNotifyPayload.toByteArray();
+
+                mqttClient.publish(downloadNotifyTopic, responsePayload, 0, false);
+                Thread.sleep(1000);
+
+                // Install Notification 100%
+                String installNotifyTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_NOTIFY + clientId + "/install";
+
+                KuraPayload installNotifyPayload = new KuraPayload();
+                installNotifyPayload.setTimestamp(new Date());
+                installNotifyPayload.getMetrics().put(CLIENT_ID, clientId);
+                installNotifyPayload.getMetrics().put(JOB_ID, kuraRequestPayload.getMetrics().get(JOB_ID));
+                installNotifyPayload.getMetrics().put("dp.name", "heater-1.0.300.dp");
+                installNotifyPayload.getMetrics().put("dp.install.progress", 100);
+                installNotifyPayload.getMetrics().put("dp.install.status", COMPLETED);
+                responsePayload = installNotifyPayload.toByteArray();
+
+                mqttClient.publish(installNotifyTopic, responsePayload, 0, false);
 
                 packageListChanged = true;
             } else if (topic.equals(deployExecUninstall)) {
                 callbackParam = extractCallback(requestPayload);
-                KuraPayload kuraPayloadInitial = new KuraPayload();
-                kuraPayloadInitial.readFromByteArray(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
-                KuraPayload customKuraPayload = new KuraPayload();
+                KuraPayload kuraRequestPayload = new KuraPayload();
+                kuraRequestPayload.readFromByteArray(requestPayload);
 
-                customKuraPayload.setTimestamp(new Date());
-                customKuraPayload.getMetrics().put("response.code", 200);
-                responsePayload = customKuraPayload.toByteArray();
+                // Reply topic
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
+
+                KuraPayload replyResponsePayload = new KuraPayload();
+                replyResponsePayload.setTimestamp(new Date());
+                replyResponsePayload.getMetrics().put("response.code", 200);
+                responsePayload = replyResponsePayload.toByteArray();
+
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
-                Thread.sleep(5000);
+                Thread.sleep(3000);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_NOTIFY + clientId + "/uninstall";
-                KuraPayload customKuraPayload2 = new KuraPayload();
+                // Uninstall notification 100%
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_NOTIFY + clientId + "/uninstall";
 
-                customKuraPayload2.setTimestamp(new Date());
-                customKuraPayload2.getMetrics().put(JOB_ID, kuraPayloadInitial.getMetrics().get(JOB_ID));
-                customKuraPayload2.getMetrics().put("dp.name", "org.eclipse.kura.example.beacon");
-                customKuraPayload2.getMetrics().put("dp.uninstall.progress", 100);
-                customKuraPayload2.getMetrics().put("dp.uninstall.status", COMPLETED);
-                customKuraPayload2.getMetrics().put(CLIENT_ID, clientId);
-                responsePayload = customKuraPayload2.toByteArray();
+                KuraPayload uninstallNotifyPayload = new KuraPayload();
+                uninstallNotifyPayload.setTimestamp(new Date());
+                uninstallNotifyPayload.getMetrics().put(CLIENT_ID, clientId);
+                uninstallNotifyPayload.getMetrics().put(JOB_ID, kuraRequestPayload.getMetrics().get(JOB_ID));
+                uninstallNotifyPayload.getMetrics().put("dp.name", "org.eclipse.kura.demo.heater");
+                uninstallNotifyPayload.getMetrics().put("dp.uninstall.progress", 100);
+                uninstallNotifyPayload.getMetrics().put("dp.uninstall.status", COMPLETED);
+                responsePayload = uninstallNotifyPayload.toByteArray();
+
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
 
                 packageListChangedAfterUninstall = true;
             } else if (topic.equals(deployGetBundles)) {
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource(bundleStateChanged ? "/mqtt/KapuaPool-client-id_DEPLOY-V2_REPLY_req-id_bundles_updated_state.mqtt" : "/mqtt/KapuaPool-client-id_DEPLOY-V2_REPLY_req-id_bundles_inital_state.mqtt").toURI()));
 
                 mqttClient.publish(responseTopic, responsePayload, 0, false);
             } else if (topic.equals(deployExecStart34) || topic.equals(deployExecStart95)) {
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/KapuaPool-client-id_DEPLOY-V2_EXEC_START_bundle_id.mqtt").toURI()));
 
                 bundleStateChanged = true;
@@ -547,7 +638,7 @@ public class KuraDevice implements MqttCallback {
             } else if (topic.equals(deployExecStop34) || topic.equals(deployExecStop77)) {
                 callbackParam = extractCallback(requestPayload);
 
-                responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
+                responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + DEPLOY_V2_REPLY + callbackParam.getRequestId();
                 responsePayload = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/KapuaPool-client-id_DEPLOY-V2_EXEC_STOP_bundle_id.mqtt").toURI()));
 
                 bundleStateChanged = true;
@@ -558,7 +649,7 @@ public class KuraDevice implements MqttCallback {
                 if (topic.equals(inventoryGetInventoryEntries)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                     byte[] responseBody = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/INVENTORY-V1_GET_inventory_reply.json").toURI()));
 
@@ -603,7 +694,7 @@ public class KuraDevice implements MqttCallback {
                                                 "      \"signed\": false");
                     }
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                     KuraPayload kuraResponsePayload = new KuraPayload();
                     kuraResponsePayload.setBody(responseBodyString.getBytes(StandardCharsets.UTF_8));
@@ -623,7 +714,7 @@ public class KuraDevice implements MqttCallback {
                     if (jsonRequestBody.contains("io.netty.transport-native-unix-common")) {
                         inventoryBundleStarted = true;
 
-                        responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                        responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                         KuraPayload kuraResponsePayload = new KuraPayload();
                         kuraResponsePayload.getMetrics().put("response.code", 200);
@@ -643,7 +734,7 @@ public class KuraDevice implements MqttCallback {
                     if (jsonRequestBody.contains("org.apache.felix.fileinstall")) {
                         inventoryBundleStopped = true;
 
-                        responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                        responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                         KuraPayload kuraResponsePayload = new KuraPayload();
                         kuraResponsePayload.getMetrics().put("response.code", 200);
@@ -655,7 +746,7 @@ public class KuraDevice implements MqttCallback {
                 } else if (topic.equals(inventoryGetInventoryContainerEntries)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                     byte[] responseBody = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/INVENTORY-V1_GET_inventory_containers_reply.json").toURI()));
 
@@ -677,7 +768,7 @@ public class KuraDevice implements MqttCallback {
                     if (jsonRequestBody.contains("db")) {
                         inventoryContainerStarted = true;
 
-                        responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                        responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                         KuraPayload kuraResponsePayload = new KuraPayload();
                         kuraResponsePayload.getMetrics().put("response.code", 200);
@@ -697,7 +788,7 @@ public class KuraDevice implements MqttCallback {
                     if (jsonRequestBody.contains("db")) {
                         inventoryContainerStopped = true;
 
-                        responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                        responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                         KuraPayload kuraResponsePayload = new KuraPayload();
                         kuraResponsePayload.getMetrics().put("response.code", 200);
@@ -706,10 +797,43 @@ public class KuraDevice implements MqttCallback {
 
                         mqttClient.publish(responseTopic, responsePayload, 0, false);
                     }
+                } else if (topic.equals(inventoryDeleteInventoryImage)) {
+                    callbackParam = extractCallback(requestPayload);
+
+                    KuraPayload kuraRequestPayload = new KuraPayload();
+                    kuraRequestPayload.readFromByteArray(requestPayload);
+
+                    String jsonRequestBody = new String(kuraRequestPayload.getBody());
+
+                    if (jsonRequestBody.contains("nginx")) {
+                        responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+
+                        KuraPayload kuraResponsePayload = new KuraPayload();
+                        kuraResponsePayload.getMetrics().put("response.code", 200);
+
+                        responsePayload = kuraResponsePayload.toByteArray();
+
+                        mqttClient.publish(responseTopic, responsePayload, 0, false);
+                    }
+                } else if (topic.equals(inventoryGetInventoryImagesEntries)) {
+                    callbackParam = extractCallback(requestPayload);
+
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+
+                    byte[] responseBody = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/INVENTORY-V1_GET_inventory_images_reply.json").toURI()));
+
+                    KuraPayload kuraResponsePayload = new KuraPayload();
+                    kuraResponsePayload.setBody(responseBody);
+                    kuraResponsePayload.getMetrics().put("response.code", 200);
+
+                    responsePayload = kuraResponsePayload.toByteArray();
+
+                    mqttClient.publish(responseTopic, responsePayload, 0, false);
+
                 } else if (topic.equals(inventoryGetInventorySystemPackagesEntries)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                     byte[] responseBody = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/INVENTORY-V1_GET_inventory_system_reply.json").toURI()));
 
@@ -723,7 +847,7 @@ public class KuraDevice implements MqttCallback {
                 } else if (topic.equals(inventoryGetInventoryPackagesEntries)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + INVENTORY_V1_REPLY + callbackParam.getRequestId();
 
                     byte[] responseBody = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/INVENTORY-V1_GET_inventory_packages_reply.json").toURI()));
 
@@ -743,7 +867,7 @@ public class KuraDevice implements MqttCallback {
                 if (topic.equals(keystoreGetKeystores)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
 
                     byte[] responseBody = Files.readAllBytes(Paths.get(getClass().getResource("/mqtt/KEYS-V1_GET_keystores_reply.json").toURI()));
 
@@ -757,7 +881,7 @@ public class KuraDevice implements MqttCallback {
                 } else if (topic.equals(keystoreGetKeystoresEntries)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
 
                     KuraRequestPayload kuraRequestPayload = new KuraRequestPayload();
                     kuraRequestPayload.readFromByteArray(requestPayload);
@@ -794,7 +918,7 @@ public class KuraDevice implements MqttCallback {
                 } else if (topic.equals(keystoreGetKeystoresEntry)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
 
                     KuraRequestPayload kuraRequestPayload = new KuraRequestPayload();
                     kuraRequestPayload.readFromByteArray(requestPayload);
@@ -819,7 +943,7 @@ public class KuraDevice implements MqttCallback {
                 } else if (topic.equals(keystorePostKeystoresEntriesCertificate)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
 
                     KuraRequestPayload kuraRequestPayload = new KuraRequestPayload();
                     kuraRequestPayload.readFromByteArray(requestPayload);
@@ -847,7 +971,7 @@ public class KuraDevice implements MqttCallback {
                 } else if (topic.equals(keystorePostKeystoresEntriesKeypair)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
 
                     KuraRequestPayload kuraRequestPayload = new KuraRequestPayload();
                     kuraRequestPayload.readFromByteArray(requestPayload);
@@ -875,7 +999,7 @@ public class KuraDevice implements MqttCallback {
                 } else if (topic.equals(keystorePostKeystoresEntriesCsr)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
 
                     KuraRequestPayload kuraRequestPayload = new KuraRequestPayload();
                     kuraRequestPayload.readFromByteArray(requestPayload);
@@ -913,7 +1037,7 @@ public class KuraDevice implements MqttCallback {
                 } else if (topic.equals(keystoreDelKeystoresEntries)) {
                     callbackParam = extractCallback(requestPayload);
 
-                    responseTopic = $EDC + CLIENT_ACCOUNT + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
+                    responseTopic = $EDC + clientAccount + "/" + callbackParam.getClientId() + KEYS_V1_REPLY + callbackParam.getRequestId();
 
                     KuraRequestPayload kuraRequestPayload = new KuraRequestPayload();
                     kuraRequestPayload.readFromByteArray(requestPayload);

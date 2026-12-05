@@ -120,10 +120,10 @@ public class JobEngineServiceClient implements JobEngineService {
     public void startJob(KapuaId scopeId, KapuaId jobId, JobStartOptions jobStartOptions) throws KapuaException {
         try {
             String path = String.format("start-with-options/%s/%s", scopeId.toCompactId(), jobId.toCompactId());
-            String jobStartOptionsJson = xmlUtil.marshalJson(jobStartOptions);
-            LOG.debug("POST {} - Content: {}", path, jobStartOptionsJson);
+            String jobStartOptionsXml = xmlUtil.marshal(jobStartOptions);
+            LOG.debug("POST {} - Content: {}", path, jobStartOptionsXml);
 
-            Response response = getPreparedRequest(path).post(Entity.json(jobStartOptionsJson));
+            Response response = getPreparedRequest(path).post(Entity.xml(jobStartOptionsXml));
 
             checkResponse("POST", path, response);
         } catch (ClientErrorException | JAXBException e) {
@@ -153,12 +153,12 @@ public class JobEngineServiceClient implements JobEngineService {
         try {
             MultipleJobIdRequest multipleJobIdRequest = new MultipleJobIdRequest();
             multipleJobIdRequest.setJobIds(jobIds);
-            String requestBody = xmlUtil.marshalJson(multipleJobIdRequest);
+            String multipleJobIdRequestXml = xmlUtil.marshal(multipleJobIdRequest);
 
             String path = String.format("is-running/%s", scopeId.toCompactId());
-            LOG.debug("POST {} - Content {}", path, requestBody);
+            LOG.debug("POST {} - Content {}", path, multipleJobIdRequestXml);
 
-            Response response = getPreparedRequest(path).post(Entity.json(requestBody));
+            Response response = getPreparedRequest(path).post(Entity.xml(multipleJobIdRequestXml));
 
             String responseText = checkResponse("POST", path, response);
 

@@ -51,6 +51,7 @@
         <url-pattern>/auth/*</url-pattern>
         <url-pattern>/certificateInfo/*</url-pattern>
         <url-pattern>/device/*</url-pattern>
+        <url-pattern>/deviceGroup/*</url-pattern>
         <url-pattern>/deviceManagement/*</url-pattern>
         <url-pattern>/deviceManagementInventory/*</url-pattern>
         <url-pattern>/deviceManagementKeystore/*</url-pattern>
@@ -58,8 +59,10 @@
         <url-pattern>/deviceConnection/*</url-pattern>
         <url-pattern>/deviceConnectionOption/*</url-pattern>
         <url-pattern>/device_snapshots/*</url-pattern>
+        <url-pattern>/device_wiregraph/*</url-pattern>
         <url-pattern>/endpoint/*</url-pattern>
         <url-pattern>/user/*</url-pattern>
+        <url-pattern>/userGroup/*</url-pattern>
         <url-pattern>/data/*</url-pattern>
         <url-pattern>/exporter_data/*</url-pattern>
         <url-pattern>/exporter/*</url-pattern>
@@ -100,6 +103,8 @@
         <session-timeout>30</session-timeout>
         <cookie-config>
             <name>KAPUA_JSESSIONID</name>
+            <http-only>true</http-only>
+            <comment>__SAME_SITE_STRICT__</comment>
         </cookie-config>
     </session-config>
 
@@ -176,6 +181,15 @@
     </servlet-mapping>
 
     <servlet>
+        <servlet-name>DeviceWireGraphServlet</servlet-name>
+        <servlet-class>org.eclipse.kapua.app.console.module.device.servlet.DeviceWireGraphServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>DeviceWireGraphServlet</servlet-name>
+        <url-pattern>/device_wiregraph/*</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
         <servlet-name>accountServlet</servlet-name>
         <servlet-class>org.eclipse.kapua.app.console.module.account.server.GwtAccountServiceImpl</servlet-class>
     </servlet>
@@ -209,6 +223,15 @@
     <servlet-mapping>
         <servlet-name>deviceServlet</servlet-name>
         <url-pattern>/device</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>deviceGroupServlet</servlet-name>
+        <servlet-class>org.eclipse.kapua.app.console.module.device.server.GwtDeviceGroupServiceImpl</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>deviceGroupServlet</servlet-name>
+        <url-pattern>/deviceGroup</url-pattern>
     </servlet-mapping>
 
     <servlet>
@@ -363,6 +386,15 @@
     <servlet-mapping>
         <servlet-name>userServlet</servlet-name>
         <url-pattern>/user</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>userGroupServlet</servlet-name>
+        <servlet-class>org.eclipse.kapua.app.console.module.user.server.GwtUserGroupServiceImpl</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>userGroupServlet</servlet-name>
+        <url-pattern>/userGroup</url-pattern>
     </servlet-mapping>
 
     <servlet>

@@ -23,7 +23,6 @@ import java.util.stream.Collectors;
 import javax.inject.Inject;
 
 import org.eclipse.kapua.KapuaException;
-import org.eclipse.kapua.broker.artemis.plugin.security.setting.BrokerSetting;
 import org.eclipse.kapua.commons.security.KapuaSecurityUtils;
 import org.eclipse.kapua.locator.KapuaLocator;
 import org.eclipse.kapua.qa.common.StepData;
@@ -145,7 +144,6 @@ public class BrokerSteps extends TestBase {
      */
     private static DeviceConnectionService deviceConnectionService;
     private static DeviceAssetManagementService deviceAssetManagementService;
-    private BrokerSetting brokerSettings = new BrokerSetting();
     /**
      * Client simulating Kura device
      */
@@ -178,7 +176,6 @@ public class BrokerSteps extends TestBase {
     private void beforeInternal(Scenario scenario) {
         updateScenario(scenario);
         stepData.put(KURA_DEVICES, kuraDevices);
-        brokerSettings.resetInstance();
     }
 
     @After(value = "not (@setup or @teardown)", order = 10)
@@ -197,6 +194,21 @@ public class BrokerSteps extends TestBase {
         }
 
         KuraDevice kuraDevice = new KuraDevice();
+        kuraDevice.mqttClientConnect();
+        kuraDevices.add(kuraDevice);
+    }
+
+    @When("I start the Kura Mock to connect to broker {string}, clientId {string}, username {string} and password {string}")
+    public void startKuraMock(String brokerUri, String clientId, String username, String password) {
+        if (!kuraDevices.isEmpty()) {
+            // Cleanup of any leftover KuraMock, if any
+            for (KuraDevice kuraDevice : kuraDevices) {
+                kuraDevice.mqttClientDisconnect();
+            }
+            kuraDevices.clear();
+        }
+
+        KuraDevice kuraDevice = new KuraDevice(brokerUri, clientId, username, password);
         kuraDevice.mqttClientConnect();
         kuraDevices.add(kuraDevice);
     }
@@ -245,6 +257,14 @@ public class BrokerSteps extends TestBase {
     public void deviceBirthMessage() throws Exception {
         for (KuraDevice kuraDevice : kuraDevices) {
             mqttBirth = "$EDC/kapua-sys/" + kuraDevice.getClientId() + "/MQTT/BIRTH";
+            kuraDevice.sendMessageFromFile(mqttBirth, 0, false, "/mqtt/rpione3_MQTT_BIRTH.mqtt");
+        }
+    }
+
+    @And("Device birth message is sent using account name {string}")
+    public void deviceBirthMessage(String accountName) throws Exception {
+        for (KuraDevice kuraDevice : kuraDevices) {
+            mqttBirth = "$EDC/" + accountName + "/" + kuraDevice.getClientId() + "/MQTT/BIRTH";
             kuraDevice.sendMessageFromFile(mqttBirth, 0, false, "/mqtt/rpione3_MQTT_BIRTH.mqtt");
         }
     }
@@ -509,6 +529,29 @@ public class BrokerSteps extends TestBase {
             verifyException(e);
         }
         stepData.put(clientName, mqttClient);
+    }
+
+    @When("Check device {string} connection reports is connected within {int} seconds")
+    public void clientConnected(String clientName, int timeout) throws Exception {
+        checkClientConnection(clientName, true, timeout);
+    }
+
+    @When("Check device {string} connection reports is disconnected within {int} seconds")
+    public void clientDisconnected(String clientName, int timeout) throws Exception {
+        checkClientConnection(clientName, false, timeout);
+    }
+
+    private void checkClientConnection(String clientName, boolean connected, int timeout) throws Exception {
+        MqttClient mqttClient = (MqttClient)stepData.get(clientName);
+        if (mqttClient == null) {
+            Assert.fail("Cannot find client " + clientName);
+        }
+        primeException();
+        while(mqttClient.isConnected()!=connected && timeout-->0) {
+            Thread.sleep(1000);
+            logger.info("Device(s) connection check countdown check: {}", timeout);
+        }
+        Assert.assertEquals("Unexpected device connection. Device should be " + (connected ? "connected!" : "disconnected!"), connected, mqttClient.isConnected());
     }
 
     @When("topic {string} content {string} is published by client named {string}")

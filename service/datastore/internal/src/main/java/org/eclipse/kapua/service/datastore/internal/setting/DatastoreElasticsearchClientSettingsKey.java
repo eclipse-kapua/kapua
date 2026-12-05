@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2017, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -13,16 +13,17 @@
 package org.eclipse.kapua.service.datastore.internal.setting;
 
 import org.eclipse.kapua.commons.setting.SettingKey;
+import org.eclipse.kapua.service.storeengine.client.StoreEngineClientWrapper;
 
 /**
- * Datastore {@link org.eclipse.kapua.service.elasticsearch.client.ElasticsearchClient} setting keys.
+ * Datastore {@link StoreEngineClientWrapper} setting keys.
  *
  * @since 1.3.0
  */
 public enum DatastoreElasticsearchClientSettingsKey implements SettingKey {
 
     /**
-     * The name of the module which is managing the {@link org.eclipse.kapua.service.elasticsearch.client.ElasticsearchClient}.
+     * The name of the module which is managing the {@link StoreEngineClientWrapper}.
      *
      * @since 1.3.0
      */
@@ -121,9 +122,30 @@ public enum DatastoreElasticsearchClientSettingsKey implements SettingKey {
     /**
      * Elastichsearch client number of IO threads. Leave &lt;=0 to use the default
      *
+     * @deprecated The parameter will be replaced by @ASYNCLIENT_NUMBER_OF_IO_THREADS
+     * with identical meaning.
      * @since 2.1.0
      */
+    @Deprecated
     NUMBER_OF_IO_THREADS("datastore.elasticsearch.numberOfIOThreads"),
+    /**
+     * Elastichsearch client number of IO threads. Leave &lt;=0 to use the default
+     *
+     * @since 2.1.0
+     */
+    CONNECTION_NUMBER_OF_IO_THREADS("datastore.elasticsearch.connection.numberOfIOThreads"),
+    /**
+     * Elastichsearch client max connection pool size for the client connection manager
+     *
+     * @since 2.1.0
+     */
+    CONNECTION_MAX_TOTAL_CONN("datastore.elasticsearch.connection.maxTotal"),
+    /**
+     * Elastichsearch client default max connections of the client connection manager assigned to a single route
+     *
+     * @since 2.1.0
+     */
+    CONNECTION_DEFAULT_MAX_CONN_PER_ROUTE("datastore.elasticsearch.connection.defaultMaxPerRoute"),
     /**
      * Elastichsearch client request connection timeout in milliseconds. Leave &lt;0 to use the default
      *
@@ -135,7 +157,19 @@ public enum DatastoreElasticsearchClientSettingsKey implements SettingKey {
      *
      * @since 2.1.0
      */
-    REQUEST_SOCKET_TIMEOUT_MILLIS("datastore.elasticsearch.request.socket.timeout.millis");
+    REQUEST_SOCKET_TIMEOUT_MILLIS("datastore.elasticsearch.request.socket.timeout.millis"),
+    /**
+     * Elasticsearch client pool size.
+     *
+     * @since 1.6.0
+    */
+    POOL_SIZE("datastore.elasticsearch.pool.size"),
+    /**
+     * The search engine the low-level REST client talks to. Either {@code elasticsearch} or for example {@code opensearch}.
+     *
+     * @since 2.1.0
+     */
+    CLIENT_ENGINE("datastore.elasticsearch.client.engine");
 
     /**
      * The key value in the configuration resources.

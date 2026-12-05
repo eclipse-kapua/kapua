@@ -21,6 +21,42 @@ Feature: Datastore tests
     Given Init Security Context
     And Start full docker environment
 
+  Scenario: Test message store call with fixed document id
+  Do few inserts (even after waiting a index refresh time) with the same document id and verify that only one message is returned by the search.
+
+    Given I login as user with name "kapua-sys" and password "kapua-password"
+    And I select account "kapua-sys"
+    And The device "test-client"
+    And I set the database to device timestamp indexing
+
+    Given System property "datastore.index.prefix" with value ""
+    And I set the datastore indexing window to "week"
+
+    When I prepare a number of messages in the specified ranges and remember the list as "multipleStoreCall"
+      | clientId    | topic     | count | startDate                | endDate                  |
+      | test-client | messageId | 1     | 2025-12-01T12:00:00.000Z | 2025-12-02T12:00:00.000Z |
+    And Store messages "multipleStoreCall" for 8 times with message id "id-no-wait" and wait time 0
+    #wait to have message indexed
+    And I wait 5 seconds
+    And I query for messages and I found 1 message, 0 of them with UUID as id, and store the result as "multipleStoreCallFoundMessages"
+    Then I found a message with id "id-no-wait" and version 8 from stored search "multipleStoreCallFoundMessages"
+
+    When I prepare a number of messages in the specified ranges and remember the list as "multipleStoreCallWait"
+      | clientId         | topic         | count | startDate                | endDate                  |
+      | test-client-wait | messageIdWait | 1     | 2025-12-01T12:00:00.000Z | 2025-12-02T12:00:00.000Z |
+    And Store messages "multipleStoreCallWait" for 4 times with message id "id-wait" and wait time 5
+    And Store messages "multipleStoreCall" for 1 times with message id "other-id" and wait time 0
+    And Store messages "multipleStoreCall" for 6 times with message id "" and wait time 0
+    And I wait 5 seconds
+    And I query for messages and I found 9 messages, 6 of them with UUID as id, and store the result as "multipleStoreCallFoundMessages"
+    Then I found a message with id "id-no-wait" and version 8 from stored search "multipleStoreCallFoundMessages"
+    Then I found a message with id "id-wait" and version 4 from stored search "multipleStoreCallFoundMessages"
+    Then I found a message with id "other-id" and version 1 from stored search "multipleStoreCallFoundMessages"
+
+    Then I delete all indices
+
+    Then I logout
+
   Scenario: Delete items by date ranges
   Delete previously stored messages based on a time interval. The number of deleted items should
   depend on the index window. Only the items in whole hours/days/weeks of th einterval should be deleted.
@@ -191,7 +227,7 @@ Feature: Datastore tests
     When I delete the metric info data based on the last query
     And I refresh all indices
     When I query for the metrics in topic "delete/by/query/test/1" and store them as "TopicMetricList2x"
-#    Then There are exactly 0 metrics in the list "TopicMetricList2x"
+    Then There are exactly 0 metrics in the list "TopicMetricList2x"
     When I query for the current account clients and store them as "AccountClientlList"
     Then There are exactly 3 clients in the list "AccountClientlList"
     And I delete client number 1 from the list "AccountClientlList"
@@ -244,28 +280,24 @@ Feature: Datastore tests
     Then I get empty message list result
     When I count for data message
     Then I get message count 0
-    Then I delete the messages based on the last query
     And I delete the the message with the ID "fake-id" from the current account
     Given I create channel info query for current account with limit 10
     When I query for channel info
     Then I get empty channel info list result
     When I count for channel info
     Then I get channel info count 0
-    Then I delete the channel info data based on the last query
     Then I delete the the channel info data with the ID "fake-id" from the current account
     Given I create metric info query for current account with limit 10
     When I query for metric info
     Then I get empty metric info list result
     When I count for metric info
     Then I get metric info count 0
-    Then I delete the metric info data based on the last query
     Then I delete the the metric info data with the ID "fake-id" from the current account
     Given I create client info query for current account with limit 10
     When I query for client info
     Then I get empty client info list result
     When I count for client info
     Then I get client info count 0
-    Then I delete the client info data based on the last query
     Then I delete the the client info data with the ID "fake-id" from the current account
     Then I delete all indices
     And I logout
@@ -1440,16 +1472,15 @@ Feature: Datastore tests
     Then The message list "MessageInfo" have limitExceed value true
     And I delete all indices
 
-  Scenario: Create 10k messages and more, test if counting messages throws exception
+  Scenario: Create 10k messages and more, test if counting messages works despite internal limit on ES to search more than 10k docs
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I select account "kapua-sys"
-    When I store 10001 messages in bulk mode to the index "1-data-message-2023-1"
+    When I store 10005 messages in bulk mode to the index "1-data-message-2023-1"
     And I refresh all indices
-    Given I expect the exception "DatastoreException" with the text "An internal error occurred: Elasticsearch internal limits exceeded: MAX_RESULT_WINDOW overflow, unable to count precise number of documents stored in ES (more than 10k)"
     When I create message query for current account with limit 1
     And I count for data message
-    Then An exception was thrown
+    Then I get message count 10005
     And I delete all indices
 
   @teardown

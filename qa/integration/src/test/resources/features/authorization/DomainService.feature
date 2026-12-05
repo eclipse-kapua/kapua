@@ -25,7 +25,7 @@ Feature: Domain Service tests
 
     When I login as user with name "kapua-sys" and password "kapua-password"
     When I count the domain entries in the database
-    Then I count 21
+    Then I count 23
 
   Scenario: Regular domain
   Create a regular domain entry. The newly created entry must match the
@@ -70,7 +70,7 @@ Feature: Domain Service tests
       | test_name_1 | read,write |
     Then A domain was created
     And The domain matches the creator
-    Given I expect the exception "KapuaException" with the text "Error during Persistence Operation"
+    Given I expect the exception "kapuaIntegrityConstraintViolationException" with the text "Entity constraint violation error."
     When I create the domain
       | name        | actions    |
       | test_name_1 | read,write |

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2019, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2019, 2025 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -14,7 +14,6 @@ package org.eclipse.kapua.broker.artemis.plugin.security;
 
 import com.codahale.metrics.Timer.Context;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.google.common.base.Strings;
 import io.netty.handler.ssl.SslHandler;
 import org.apache.activemq.artemis.api.core.ActiveMQException;
 import org.apache.activemq.artemis.api.core.ActiveMQExceptionType;
@@ -23,6 +22,7 @@ import org.apache.activemq.artemis.core.security.CheckType;
 import org.apache.activemq.artemis.core.security.Role;
 import org.apache.activemq.artemis.spi.core.protocol.RemotingConnection;
 import org.apache.activemq.artemis.spi.core.security.ActiveMQSecurityManager5;
+import org.eclipse.kapua.broker.artemis.plugin.security.context.SecurityContext.LockType;
 import org.eclipse.kapua.broker.artemis.plugin.security.metric.LoginMetric;
 import org.eclipse.kapua.broker.artemis.plugin.security.metric.PublishMetric;
 import org.eclipse.kapua.broker.artemis.plugin.security.metric.SubscribeMetric;
@@ -53,10 +53,10 @@ import javax.jms.JMSException;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.security.auth.Subject;
 import javax.security.auth.login.CredentialException;
-import javax.security.cert.X509Certificate;
 import java.security.cert.Certificate;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Kapua Artemis security plugin implementation (authentication/authorization)
@@ -65,14 +65,10 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
 
     protected static Logger logger = LoggerFactory.getLogger(SecurityPlugin.class);
 
-    //this class should be a singleton but just to be sure let's use the atomic integer
-    private static final AtomicInteger INDEX = new AtomicInteger();
-    private String clientIdPrefix = "internal-client-id-";
-
-    private final LoginMetric loginMetric;
-    private final PublishMetric publishMetric;
-    private final SubscribeMetric subscribeMetric;
-    private final PluginUtility pluginUtility;
+    protected final LoginMetric loginMetric;
+    protected final PublishMetric publishMetric;
+    protected final SubscribeMetric subscribeMetric;
+    protected final PluginUtility pluginUtility;
 
     protected ServerContext serverContext;
     //to avoid deadlock this field will be initialized by the first internal login call
@@ -90,7 +86,7 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
         final BrokerSetting brokerSettings = kapuaLocator.getComponent(BrokerSetting.class);
         usernameScopeIdCache = new LocalCache<>(
                 brokerSettings.getInt(BrokerSettingKey.CACHE_SCOPE_ID_SIZE),
-                brokerSettings.getInt(BrokerSettingKey.CACHE_SCOPE_ID_SIZE),
+                brokerSettings.getInt(BrokerSettingKey.CACHE_SCOPE_ID_TTL),
                 null);
         logger.info("Initializing SecurityPlugin... DONE");
     }
@@ -101,9 +97,49 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
         //Artemis does the authenticate call even when checking for authorization (publish, subscribe, manage)
         //since we keep a "Kapua session" map that is cleaned when the connection is dropped no security issues will come if this cache is used to avoid redundant login process
         String connectionId = pluginUtility.getConnectionId(remotingConnection);
-        logger.debug("### authenticate user: {} - clientId: {} - remoteIP: {} - connectionId: {} - securityDomain: {}",
-                username, remotingConnection.getClientID(), remotingConnection.getTransportConnection().getRemoteAddress(), connectionId, securityDomain);
         String clientIp = remotingConnection.getTransportConnection().getRemoteAddress();
+        String clientId = extractAndValidateClientId(remotingConnection);
+        try {
+            SessionContext sessionContext = serverContext.getSecurityContext().getSessionContextWithCacheFallback(connectionId);
+            if (sessionContext != null && sessionContext.getPrincipal() != null) {
+                logger.debug("### authenticate user (cache found): {} - clientId: {} - remoteIP: {} - connectionId: {}", username, clientId, remotingConnection.getTransportConnection().getRemoteAddress(), connectionId);
+                loginMetric.getAuthenticateFromCache().inc();
+                return serverContext.getSecurityContext().buildFromPrincipal(sessionContext.getPrincipal());
+            } else {
+                logger.debug("### authenticate user (no cache): {} - clientId: {} - remoteIP: {} - connectionId: {}", username, clientId, remotingConnection.getTransportConnection().getRemoteAddress(), connectionId);
+                if (!remotingConnection.getTransportConnection().isOpen()) {
+                    logger.info("Connection (connectionId: {}) is closed (stealing link occurred?)", connectionId);
+                    loginMetric.getLoginClosedConnectionFailure().inc();
+                    return null;
+                }
+                ConnectionInfo connectionInfo = new ConnectionInfo(
+                        pluginUtility.getConnectionId(remotingConnection),//connectionId
+                        clientId,//clientId
+                        clientIp,//clientIp
+                        remotingConnection.getTransportConnection().getConnectorConfig().getName(),//connectorName
+                        isDevice(username, remotingConnection),
+                        remotingConnection.getProtocolName(),//transportProtocol
+                        (String) remotingConnection.getTransportConnection().getConnectorConfig().getCombinedParams().get("sslEnabled"),//sslEnabled
+                        getPeerCertificates(remotingConnection));//clientsCertificates
+                return pluginUtility.isInternal(remotingConnection) ?
+                    authenticateInternalConn(connectionInfo, connectionId, username, password, remotingConnection) :
+                    authenticateExternalConn(connectionInfo, connectionId, username, password, remotingConnection);
+            }
+        } catch (Exception e) {
+            //internal error. do not disclose any info about the reason. just deny the login
+            logger.error("Internal error!", e);
+            return null;
+        }
+    }
+
+    //useful method to customize the detection of "real devices" connected to the system
+    //(for example to exclude internal connection for lifecycle/datastore consumers)
+    //In that way an accurate value could be exposed through a metric
+    protected boolean isDevice(String username, RemotingConnection remotingConnection) {
+        return true;
+    }
+
+    protected String extractAndValidateClientId(RemotingConnection remotingConnection) {
         String clientId = remotingConnection.getClientID();
         //leave the clientId validation to the DeviceCreator. Here just check for / or ::
         //ArgumentValidator.match(clientId, DeviceValidationRegex.CLIENT_ID, "deviceCreator.clientId");
@@ -111,33 +147,12 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
             //TODO look for the right exception mapped to MQTT invalid client id error code
             throw new SecurityException("Invalid Client Id!");
         }
-        SessionContext sessionContext = serverContext.getSecurityContext().getSessionContextWithCacheFallback(connectionId);
-        if (sessionContext != null && sessionContext.getPrincipal() != null) {
-            logger.debug("### authenticate user (cache found): {} - clientId: {} - remoteIP: {} - connectionId: {}", username, clientId, remotingConnection.getTransportConnection().getRemoteAddress(), connectionId);
-            loginMetric.getAuthenticateFromCache().inc();
-            return serverContext.getSecurityContext().buildFromPrincipal(sessionContext.getPrincipal());
-        } else {
-            logger.debug("### authenticate user (no cache): {} - clientId: {} - remoteIP: {} - connectionId: {}", username, clientId, remotingConnection.getTransportConnection().getRemoteAddress(), connectionId);
-            if (!remotingConnection.getTransportConnection().isOpen()) {
-                logger.info("Connection (connectionId: {}) is closed (stealing link occurred?)", connectionId);
-                loginMetric.getLoginClosedConnectionFailure().inc();
-                return null;
-            }
-            ConnectionInfo connectionInfo = new ConnectionInfo(
-                    pluginUtility.getConnectionId(remotingConnection),//connectionId
-                    clientId,//clientId
-                    clientIp,//clientIp
-                    remotingConnection.getTransportConnection().getConnectorConfig().getName(),//connectorName
-                    remotingConnection.getProtocolName(),//transportProtocol
-                    (String) remotingConnection.getTransportConnection().getConnectorConfig().getCombinedParams().get("sslEnabled"),//sslEnabled
-                    getPeerCertificates(remotingConnection));//clientsCertificates
-            return pluginUtility.isInternal(remotingConnection) ?
-                    authenticateInternalConn(connectionInfo, connectionId, username, password, remotingConnection) :
-                    authenticateExternalConn(connectionInfo, connectionId, username, password, remotingConnection);
-        }
+        return clientId;
     }
 
-    private Subject authenticateInternalConn(ConnectionInfo connectionInfo, String connectionId, String username, String password, RemotingConnection remotingConnection) {
+    //TODO SEE EXTERNAL FOR THE LOCK
+    protected Subject authenticateInternalConn(ConnectionInfo connectionInfo, String connectionId, String username, String password,
+            RemotingConnection remotingConnection) {
         loginMetric.getInternalConnector().getAttempt().inc();
         String usernameToCompare = SystemSetting.getInstance().getString(SystemSettingKey.BROKER_INTERNAL_CONNECTOR_USERNAME);
         String passToCompare = SystemSetting.getInstance().getString(SystemSettingKey.BROKER_INTERNAL_CONNECTOR_PASSWORD);
@@ -146,27 +161,17 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
                     passToCompare == null || !passToCompare.equals(password)) {
                 throw new ActiveMQException(ActiveMQExceptionType.SECURITY_EXCEPTION, "User not authorized! Internal connection credential did not match!");
             }
-            logger.info("Authenticate internal: user: {} - clientId: {} - connectionIp: {} - connectionId: {} - remoteIP: {} - isOpen: {}",
-                    username, connectionInfo.getClientId(), connectionInfo.getClientIp(), remotingConnection.getID(),
-                    remotingConnection.getTransportConnection().getRemoteAddress(), remotingConnection.getTransportConnection().isOpen());
-            //TODO double check why the client id is null once coming from AMQP connection (the Kapua connection factory with custom client id generation is called)
-            String clientId = connectionInfo.getClientId();
-            //set a random client id value if not set by the client
+            logger.info("Authenticate internal: user: {} - clientId: {} - connectionIp: {} - connectionId: {} - isOpen: {}",
+                    username, connectionInfo.getClientId(), connectionInfo.getClientIp(), remotingConnection.getID(), remotingConnection.getTransportConnection().isOpen());
+            KapuaPrincipal kapuaPrincipal = buildInternalKapuaPrincipal(getAdminAccountInfo().getId(), username, connectionInfo.getClientId());
             //from JMS 2 specs "Although setting client ID remains mandatory when creating an unshared durable subscription, it is optional when creating a shared durable subscription."
-            if (Strings.isNullOrEmpty(clientId)) {
-                clientId = clientIdPrefix + INDEX.getAndIncrement();
-                logger.info("Updated empty client id to: {}", clientId);
-            }
-            KapuaPrincipal kapuaPrincipal = buildInternalKapuaPrincipal(getAdminAccountInfo().getId(), username, clientId);
-            //auto generate client id if null. It shouldn't be null but in some case the one from JMS connection is.
-            //update client id with account|clientId (see pattern)
-            String fullClientId = Utils.getFullClientId(getAdminAccountInfo().getId(), clientId);
-            remotingConnection.setClientID(fullClientId);
             Subject subject = buildInternalSubject(kapuaPrincipal);
+            Map<String, Object> properties = new HashMap<>();
+            properties.put(SessionContext.PARAM_KEY_PROFILE_ADMIN, true);
+            properties.put(SessionContext.PARAM_KEY_STATUS_MISSING, false);
             SessionContext sessionContext = new SessionContext(kapuaPrincipal, getAdminAccountInfo().getName(), connectionInfo,
-                    serverContext.getBrokerIdentity().getBrokerId(), serverContext.getBrokerIdentity().getBrokerHost(),
-                    true, false);
-            serverContext.getSecurityContext().setSessionContext(sessionContext, null);
+                    serverContext.getBrokerIdentity().getBrokerId(), serverContext.getBrokerIdentity().getBrokerHost(), properties);
+            serverContext.getSecurityContext().setSessionContext(sessionContext, null, true);
             loginMetric.getInternalConnector().getSuccess().inc();
             return subject;
         } catch (Exception e) {
@@ -176,36 +181,51 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
         }
     }
 
-    private Subject authenticateExternalConn(ConnectionInfo connectionInfo, String connectionId, String username, String password, RemotingConnection remotingConnection) {
+    protected Subject authenticateExternalConn(ConnectionInfo connectionInfo, String connectionId, String username, String password, RemotingConnection remotingConnection) throws Exception {
+        if (connectionInfo.getClientId()==null) {
+            logger.warn("Client Id is null for connection id {} - login denied", connectionId);
+            return null;
+        }
+        else {
+            String fullClientId = Utils.getFullClientId(getScopeId(username), connectionInfo.getClientId());
+            return serverContext.getSecurityContext().callWithLock(LockType.CLIENT_ID, fullClientId,
+                () -> authenticateExternalConnCallable(connectionInfo, connectionId, fullClientId, username, password, remotingConnection));
+        }
+    }
+
+    private Subject authenticateExternalConnCallable(ConnectionInfo connectionInfo, String connectionId, String fullClientId, String username, String password, RemotingConnection remotingConnection) {
         loginMetric.getExternalConnector().getAttempt().inc();
         Context timeTotal = loginMetric.getExternalAddConnection().time();
         try {
             logger.info("Authenticate external: user: {} - clientId: {} - connectionIp: {} - connectionId: {} - isOpen: {}",
                     username, connectionInfo.getClientId(), connectionInfo.getClientIp(), remotingConnection.getID(), remotingConnection.getTransportConnection().isOpen());
-            String fullClientId = Utils.getFullClientId(getScopeId(username), connectionInfo.getClientId());
             AuthRequest authRequest = new AuthRequest(
                     serverContext.getClusterName(),
                     serverContext.getBrokerIdentity().getBrokerHost(), SecurityAction.brokerConnect.name(),
                     username, password, connectionInfo,
                     serverContext.getBrokerIdentity().getBrokerHost(), serverContext.getBrokerIdentity().getBrokerId());
             SessionContext currentSessionContext = serverContext.getSecurityContext().getSessionContextByClientId(fullClientId);
-            serverContext.getSecurityContext().updateStealingLinkAndIllegalState(authRequest, connectionId, currentSessionContext != null ? currentSessionContext.getConnectionId() : null);
+
+            boolean isStealingLink = serverContext.getSecurityContext().updateStealingLinkAndIllegalState(
+                    authRequest, connectionId, currentSessionContext != null ? currentSessionContext.getConnectionId() : null);
             AuthResponse authResponse = serverContext.getAuthServiceClient().brokerConnect(authRequest);
             validateAuthResponse(authResponse);
             KapuaPrincipal principal = new KapuaPrincipalImpl(authResponse);
             SessionContext sessionContext = new SessionContext(principal, authResponse.getAccountName(), connectionInfo, authResponse.getKapuaConnectionId(),
-                    serverContext.getBrokerIdentity().getBrokerId(), serverContext.getBrokerIdentity().getBrokerHost(),
-                    authResponse.isAdmin(), authResponse.isMissing());
+                    serverContext.getBrokerIdentity().getBrokerId(), serverContext.getBrokerIdentity().getBrokerHost(), authResponse.getProperties());
 
             //update client id with account|clientId (see pattern)
             remotingConnection.setClientID(fullClientId);
             logger.info("Authenticate external: connectionId: {} - old: {}", sessionContext.getConnectionId(), currentSessionContext != null ? currentSessionContext.getConnectionId() : "N/A");
             Subject subject = null;
-            //this call is synchronized on sessionId value
-            if (serverContext.getSecurityContext().setSessionContext(sessionContext, authResponse.getAcls())) {
+            //this call is synchronized on connectionId value
+            if (serverContext.getSecurityContext().setSessionContext(sessionContext, authResponse.getAcls(), false)) {
                 subject = serverContext.getSecurityContext().buildFromPrincipal(sessionContext.getPrincipal());
             }
             loginMetric.getExternalConnector().getSuccess().inc();
+            if (isStealingLink) {
+                serverContext.cleanUpConnectionData(logger, loginMetric, currentSessionContext.getConnectionId(), pluginUtility.isInternal(remotingConnection), null, null);
+            }
             return subject;
         } catch (Exception e) {
             loginMetric.getExternalConnector().getFailure().inc();
@@ -225,7 +245,14 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
         if (principal != null) {
             logger.debug("### authorizing address: {} - check type: {} - clientId: {} - clientIp: {}", address, checkType.name(), principal.getClientId(), principal.getClientIp());
             if (!principal.isInternal()) {
-                SessionContext sessionContext = serverContext.getSecurityContext().getSessionContextWithCacheFallback(principal.getConnectionId());
+                SessionContext sessionContext;
+                try {
+                    sessionContext = serverContext.getSecurityContext().getSessionContextWithCacheFallback(principal.getConnectionId());
+                } catch (Exception e) {
+                    //exception not expected
+                    logger.error("", e);
+                    return false;
+                }
                 switch (checkType) {
                     case CONSUME:
                         allowed = serverContext.getSecurityContext().checkConsumerAllowed(sessionContext, address);
@@ -323,15 +350,13 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
         try {
             SslHandler sslhandler = (SslHandler) nettyServerConnection.getChannel().pipeline().get("ssl");
             if (sslhandler != null) {
-                Certificate[] localCertificates = sslhandler.engine().getSession().getLocalCertificates();
-                Certificate[] clientCertificates = sslhandler.engine().getSession().getPeerCertificates();
-                X509Certificate[] x509ClientCertificates = sslhandler.engine().getSession().getPeerCertificateChain();//???
-                return clientCertificates;
+                return sslhandler.engine().getSession().getPeerCertificates();
             } else {
                 return null;
             }
         } catch (SSLPeerUnverifiedException e) {
-            logger.error("", e);
+            logger.warn("SSLPeerUnverifiedException: {}", e.getMessage());
+            logger.debug("", e);
             return null;
         }
     }
@@ -385,7 +410,7 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
             if (accountResponse != null) {
                 return new AccountInfo(KapuaEid.parseCompactId(accountResponse.getId()), accountResponse.getName());
             }
-        } catch (JsonProcessingException | JMSException | InterruptedException e) {
+        } catch (Exception e) {
             logger.warn("Error getting scopeId for user admin", e);
         }
         throw new SecurityException("User not authorized! Cannot get Admin Account info!");
@@ -413,7 +438,7 @@ public class SecurityPlugin implements ActiveMQSecurityManager5 {
             if (userResponse != null && userResponse.getScopeId() != null) {
                 return KapuaEid.parseCompactId(userResponse.getScopeId());
             }
-        } catch (JsonProcessingException | JMSException | InterruptedException e) {
+        } catch (Exception e) {
             logger.warn("Error getting scopeId for username {}", username, e);
         }
         throw new SecurityException("User not authorized! Cannot get scopeId for username:" + username);

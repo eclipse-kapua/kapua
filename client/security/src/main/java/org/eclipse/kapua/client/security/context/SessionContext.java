@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2021, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2021, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -44,18 +44,19 @@ public class SessionContext {
     private KapuaId kapuaConnectionId;
     private String brokerHost;
     private String connectorName;
+    private boolean device;
     private String transportProtocol;
     private Certificate[] certificates;
     private KapuaSession kapuaSession;
 
     private Map<String, Object> properties = new HashMap<>();
 
-    public SessionContext(KapuaPrincipal principal, String accountName, ConnectionInfo connectionInfo, String kapuaConnectionId, String brokerId, String brokerHost, boolean admin, boolean missing) {
-        this(principal, accountName, connectionInfo, brokerId, brokerHost, admin, missing);
+    public SessionContext(KapuaPrincipal principal, String accountName, ConnectionInfo connectionInfo, String kapuaConnectionId, String brokerId, String brokerHost, Map<String, Object> properties) {
+        this(principal, accountName, connectionInfo, brokerId, brokerHost, properties);
         this.kapuaConnectionId = KapuaEid.parseCompactId(kapuaConnectionId);
     }
 
-    public SessionContext(KapuaPrincipal principal, String accountName, ConnectionInfo connectionInfo, String brokerId, String brokerHost, boolean admin, boolean missing) {
+    public SessionContext(KapuaPrincipal principal, String accountName, ConnectionInfo connectionInfo, String brokerId, String brokerHost, Map<String, Object> properties) {
         this.principal = principal;
         //after the fix from this commit 824cccbb1e5b4347c0b0a583b4050a630dceb4c7
         //fix(authentication): fix KapuaPrincipal name
@@ -71,10 +72,13 @@ public class SessionContext {
         clientId = connectionInfo.getClientId();
         clientIp = connectionInfo.getClientIp();
         connectorName = connectionInfo.getConnectorName();
+        device = connectionInfo.isDevice();
         transportProtocol = connectionInfo.getTransportProtocol();
         certificates = connectionInfo.getCertificates();
-        setAdmin(admin);
-        setMissing(missing);
+        this.properties = new HashMap<>();
+        if (properties != null) {
+            this.properties.putAll(properties);
+        }
     }
 
     public boolean isInternal() {
@@ -147,6 +151,10 @@ public class SessionContext {
 
     public String getConnectorName() {
         return connectorName;
+    }
+
+    public boolean isDevice() {
+        return device;
     }
 
     public String getTransportProtocol() {

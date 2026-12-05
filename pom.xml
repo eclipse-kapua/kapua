@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-    Copyright (c) 2016, 2022 Eurotech and/or its affiliates and others
+    Copyright (c) 2016, 2025 Eurotech and/or its affiliates and others
 
     This program and the accompanying materials are made
     available under the terms of the Eclipse Public License 2.0
@@ -11,7 +11,8 @@
     Contributors:
         Eurotech - initial API and implementation
  -->
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
@@ -29,12 +30,12 @@
         <!-- Compiler level and JDK for all modules -->
         <maven.compiler.source>1.8</maven.compiler.source>
         <maven.compiler.target>1.8</maven.compiler.target>
-        <maven.toolchain.jdk.version>11</maven.toolchain.jdk.version>
+        <maven.toolchain.jdk.version>17</maven.toolchain.jdk.version>
 
         <!-- Kapua Client compiler level and JDK -->
         <kapua-client.maven.compiler.source>11</kapua-client.maven.compiler.source>
         <kapua-client.maven.compiler.target>11</kapua-client.maven.compiler.target>
-        <kapua-client.maven.toolchain.jdk.version>11</kapua-client.maven.toolchain.jdk.version>
+        <kapua-client.maven.toolchain.jdk.version>17</kapua-client.maven.toolchain.jdk.version>
 
         <!-- Maven Javadoc Plugin compiler level -->
         <!-- See: https://bugs.openjdk.org/browse/JDK-8212233 -->
@@ -53,22 +54,25 @@
         <spring-boot.version>2.7.18</spring-boot.version>
 
         <aopalliance.version>1.0</aopalliance.version>
-        <artemis.version>2.38.0</artemis.version>
-        <assertj.version>3.2.0</assertj.version>
+        <activemq-openwire-legacy.version>5.19.4</activemq-openwire-legacy.version> <!-- CVE-2025-27533 free -->
+        <activemq-client.version>5.19.4</activemq-client.version> <!-- CVE-2025-27533 free -->
+        <artemis.version>2.57.0</artemis.version>
+        <assertj.version>3.27.7</assertj.version>
         <checker-framework.version>3.15.0</checker-framework.version>
-        <commons-beanutils.version>1.9.4</commons-beanutils.version>
+        <commons-beanutils.version>1.11.0</commons-beanutils.version>
         <commons-cli.version>1.4</commons-cli.version>
         <commons-codec.version>1.15</commons-codec.version>
         <commons-collections.version>3.2.2</commons-collections.version>
         <commons-configuration.version>1.9</commons-configuration.version>
         <commons-configuration2.version>2.10.1</commons-configuration2.version>
-        <commons-compress.version>1.24.0</commons-compress.version>
-        <commons-fileupload.versison>1.5</commons-fileupload.versison>
+        <commons-compress.version>1.27.1</commons-compress.version>
+        <commons-fileupload.versison>1.6.0</commons-fileupload.versison>
         <commons-imaging.version>1.0-alpha3</commons-imaging.version>
-        <commons-io.version>2.11.0</commons-io.version>
-        <commons-lang.version>3.4</commons-lang.version>
+        <commons-io.version>2.19.0</commons-io.version>
+        <commons-lang.version>3.18.0</commons-lang.version>
         <commons-logging.version>1.2</commons-logging.version>
         <commons-pool.version>2.3</commons-pool.version>
+        <commons-text.version>1.12.0</commons-text.version>
         <compress-lzf.version>1.0.3</compress-lzf.version>
         <cucumber.version>6.11.0</cucumber.version>
         <!-- Do NOT bump eclipselink further than this version. For details, see issue: https://github.com/eclipse/kapua/issues/3955 -->
@@ -77,7 +81,7 @@
         <elasticsearch.version>7.8.1</elasticsearch.version>
         <googleauth.version>1.5.0</googleauth.version>
         <gson.version>2.10</gson.version>
-        <guava.version>32.1.2-jre</guava.version>
+        <guava.version>33.8.0-jre</guava.version>
         <guava-failureaccess.version>1.0.1</guava-failureaccess.version>
         <guava-listenablefuture.version>9999.0-empty-to-avoid-conflict-with-guava</guava-listenablefuture.version>
         <guice.version>5.1.0</guice.version>
@@ -89,7 +93,7 @@
         <httpcomponents-asyncclient.version>4.1.5</httpcomponents-asyncclient.version>
         <httpcomponents-client.version>4.5.13</httpcomponents-client.version>
         <httpcomponents-core.version>4.4.15</httpcomponents-core.version>
-        <jackson.version>2.15.2</jackson.version>
+        <jackson.version>2.18.12</jackson.version>
         <javassist.version>3.26.0-GA</javassist.version>
         <javax-annotation-api.version>1.2</javax-annotation-api.version>
         <javax-batch-api.version>1.0.1</javax-batch-api.version>
@@ -105,20 +109,22 @@
         <jaxb-core.version>2.3.0.1</jaxb-core.version>
         <jaxb-impl.version>2.3.6</jaxb-impl.version>
         <jbatch.version>1.0.2</jbatch.version>
-        <jersey.version>2.38</jersey.version>
-        <jetty.version>9.4.53.v20231009</jetty.version>
+        <jersey.version>2.47</jersey.version>
+        <jetty.version>9.4.58.v20250814</jetty.version>
+        <!-- Jetty 12 (ee8) distribution used by assembly/jetty-base; kept separate from jetty.version
+             above since qa/common, qa/integration-steps, and the Spring-Boot-embedded apps
+             (spring-boot-starter-jetty in consumer/lifecycle-app, consumer/telemetry-app,
+             service/authentication-app) are not yet migrated. -->
+        <jetty12.version>12.0.21</jetty12.version>
         <joda.version>2.9.4</joda.version>
         <jolokia-jvm.version>1.3.4</jolokia-jvm.version>
-        <jose4j.version>0.7.10</jose4j.version>
+        <jose4j.version>0.9.6</jose4j.version>
         <junit.version>4.13.2</junit.version>
         <jupiter.version>5.9.2</jupiter.version>
         <liquibase.version>3.6.3</liquibase.version>
-        <log4j-api.version>2.17.1</log4j-api.version>
-        <log4j2-mock.version>0.0.2</log4j2-mock.version>
-        <logback.version>1.5.12</logback.version>
         <mapstruct.version>1.5.5.Final</mapstruct.version>
         <mockito.version>1.10.19</mockito.version>
-        <netty.version>4.1.114.Final</netty.version>
+        <netty.version>4.1.137.Final</netty.version>
         <netty3.version>3.10.6.Final</netty3.version>
         <ow2-asm.version>9.4</ow2-asm.version>
         <owasp-encoder.version>1.2.3</owasp-encoder.version>
@@ -129,12 +135,17 @@
         <quartz-scheduler.version>2.3.2</quartz-scheduler.version>
         <reflections.version>0.10.2</reflections.version>
         <scada-utils.version>0.4.0</scada-utils.version>
-        <shiro.version>1.12.0</shiro.version>
-        <slf4j.version>2.0.16</slf4j.version>
+        <shiro.version>1.13.0</shiro.version>
         <snakeyaml.version>2.2</snakeyaml.version>
         <spotify.version>8.15.1</spotify.version>
         <swagger-ui.version>5.3.1</swagger-ui.version>
         <zxing.version>3.4.1</zxing.version>
+        <bcprov-jdk15on.version>1.70</bcprov-jdk15on.version>
+
+        <!-- Log Dependencies Versions-->
+        <log4j-api.version>2.25.2</log4j-api.version>
+        <logback.version>1.5.34</logback.version>
+        <slf4j.version>2.0.17</slf4j.version>
 
         <!-- Plugins versions -->
         <maven-antrun-plugin.version>3.1.0</maven-antrun-plugin.version>
@@ -142,15 +153,14 @@
         <maven-bundle-plugin.version>5.1.8</maven-bundle-plugin.version>
         <maven-checkstyle-plugin.version>2.17</maven-checkstyle-plugin.version>
         <maven-compiler-plugin.version>3.6.1</maven-compiler-plugin.version>
-        <maven-dependency-plugin.version>3.0.1</maven-dependency-plugin.version>
+        <maven-dependency-plugin.version>3.11.0</maven-dependency-plugin.version>
         <maven-deploy-plugin.version>2.8.2</maven-deploy-plugin.version>
         <maven-enforcer-plugin.version>1.4.1</maven-enforcer-plugin.version>
         <maven-frontend-plugin.version>1.8.0</maven-frontend-plugin.version>
-        <maven-gpg-plugin.version>1.6</maven-gpg-plugin.version>
+        <maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
         <maven-install-plugin.version>2.5.2</maven-install-plugin.version>
         <maven-javadoc-plugin.version>2.10.4</maven-javadoc-plugin.version>
         <maven-jar-plugin.version>3.0.2</maven-jar-plugin.version>
-        <maven-release-plugin.version>2.5.3</maven-release-plugin.version>
         <maven-resources-plugin.version>3.3.0</maven-resources-plugin.version>
         <maven-shade-plugin.version>3.4.1</maven-shade-plugin.version>
         <maven-source-plugin.version>3.2.1</maven-source-plugin.version>
@@ -158,9 +168,10 @@
         <maven-toolchains-plugin.version>3.1.0</maven-toolchains-plugin.version>
 
         <buildnumber-maven-plugin.version>3.0.0</buildnumber-maven-plugin.version>
+        <central-publishing-maven-plugin.version>0.10.0</central-publishing-maven-plugin.version>
         <checkstyle.version>7.6.1</checkstyle.version>
         <dependency-check-maven.version>7.4.4</dependency-check-maven.version>
-        <docker-maven-plugin.version>0.44.0</docker-maven-plugin.version>
+        <docker-maven-plugin.version>0.48.1</docker-maven-plugin.version>
         <eclipse-lifecycle-mapping.version>1.0.0</eclipse-lifecycle-mapping.version>
         <exec-maven-plugin.version>1.6.0</exec-maven-plugin.version>
         <jacoco.version>0.8.8</jacoco.version>
@@ -205,6 +216,10 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-deploy-plugin</artifactId>
                     <version>${maven-deploy-plugin.version}</version>
+                    <configuration>
+                        <!-- Disable 'deploy-default' plugin execution -->
+                        <skip>true</skip>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -251,18 +266,6 @@
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-release-plugin</artifactId>
-                    <version>${maven-release-plugin.version}</version>
-                    <configuration>
-                        <autoVersionSubmodules>true</autoVersionSubmodules>
-                        <releaseProfiles>javadoc,deploy,release,!console</releaseProfiles>
-                        <goals>deploy</goals>
-                        <preparationGoals>clean install</preparationGoals>
-                        <tagNameFormat>@{project.version}</tagNameFormat>
-                    </configuration>
-                </plugin>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-resources-plugin</artifactId>
                     <version>${maven-resources-plugin.version}</version>
                 </plugin>
@@ -284,6 +287,11 @@
                             <broker.host>localhost</broker.host>
                             <user.timezone>UTC</user.timezone>
                         </systemPropertyVariables>
+                        <argLine>
+                            ${argLine}
+                            --add-opens java.base/java.lang=ALL-UNNAMED
+                            --add-opens java.base/java.util.concurrent=ALL-UNNAMED
+                        </argLine>
                     </configuration>
                 </plugin>
                 <plugin>
@@ -312,6 +320,11 @@
                 </plugin>
 
                 <plugin>
+                    <groupId>io.fabric8</groupId>
+                    <artifactId>docker-maven-plugin</artifactId>
+                    <version>${docker-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
                     <groupId>org.apache.felix</groupId>
                     <artifactId>maven-bundle-plugin</artifactId>
                     <version>${maven-bundle-plugin.version}</version>
@@ -329,15 +342,19 @@
                 </plugin>
 
                 <plugin>
-                    <groupId>org.sonatype.plugins</groupId>
-                    <artifactId>nexus-staging-maven-plugin</artifactId>
-                    <version>${nexus-staging-maven-plugin.version}</version>
-                </plugin>
+                    <groupId>org.sonatype.central</groupId>
+                    <artifactId>central-publishing-maven-plugin</artifactId>
+                    <version>${central-publishing-maven-plugin.version}</version>
+                    <extensions>true</extensions>
+                    <configuration>
+                        <deploymentName>Eclipse Kapua ${project.version}</deploymentName>
+                        <publishingServerId>central</publishingServerId>
+                        <autoPublish>true</autoPublish>
+                        <waitUntil>published</waitUntil>
 
-                <plugin>
-                    <groupId>io.fabric8</groupId>
-                    <artifactId>docker-maven-plugin</artifactId>
-                    <version>${docker-maven-plugin.version}</version>
+                        <centralBaseUrl>https://central.sonatype.com</centralBaseUrl>
+                        <centralSnapshotsUrl>https://central.sonatype.com/repository/maven-snapshots/</centralSnapshotsUrl>
+                    </configuration>
                 </plugin>
 
                 <plugin>
@@ -358,6 +375,7 @@
                         <password>${db.password}</password>
                     </configuration>
                 </plugin>
+
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>license-maven-plugin</artifactId>
@@ -380,6 +398,7 @@
                         </execution>
                     </executions>
                 </plugin>
+
                 <!--This plugin's configuration is used to store Eclipse m2e settings only. It has no influence on the Maven build itself. -->
                 <plugin>
                     <groupId>org.eclipse.m2e</groupId>
@@ -482,12 +501,14 @@
                         <configLocation>checkstyle/kapua.xml</configLocation>
                         <suppressionsLocation>checkstyle/kapua.suppressions.xml</suppressionsLocation>
 
-                        <includeResources>false</includeResources>
-                        <includeTestResources>false</includeTestResources>
+                        <sourceDirectories>
+                            <sourceDirectory>${project.basedir}</sourceDirectory>
+                        </sourceDirectories>
 
-                        <sourceDirectory>${project.basedir}</sourceDirectory>
                         <includes>**/*.java, **/*.xml</includes>
                         <excludes>**/target/**/*, **/.settings/**/*, maven/**/*, .maven/**/*, .idea/**/*, **/node/**/*</excludes>
+                        <includeResources>false</includeResources>
+                        <includeTestResources>false</includeTestResources>
                     </configuration>
                 </plugin>
                 <plugin>
@@ -531,6 +552,11 @@
                         </goals>
                     </execution>
                 </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <version>${central-publishing-maven-plugin.version}</version>
             </plugin>
             <plugin>
                 <groupId>de.dentrassi.maven</groupId>
@@ -617,6 +643,12 @@
             </dependency>
             <dependency>
                 <groupId>org.eclipse.kapua</groupId>
+                <artifactId>kapua-consumer-lifecycle-app</artifactId>
+                <version>${project.version}</version>
+                <classifier>app</classifier>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.kapua</groupId>
                 <artifactId>kapua-consumer-telemetry</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -624,6 +656,12 @@
                 <groupId>org.eclipse.kapua</groupId>
                 <artifactId>kapua-consumer-telemetry-app</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.kapua</groupId>
+                <artifactId>kapua-consumer-telemetry-app</artifactId>
+                <version>${project.version}</version>
+                <classifier>app</classifier>
             </dependency>
             <dependency>
                 <groupId>org.eclipse.kapua</groupId>
@@ -797,7 +835,22 @@
             </dependency>
             <dependency>
                 <groupId>org.eclipse.kapua</groupId>
+                <artifactId>kapua-device-management-inventory-job</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.kapua</groupId>
                 <artifactId>kapua-device-management-configuration-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.kapua</groupId>
+                <artifactId>kapua-device-management-wires-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.kapua</groupId>
+                <artifactId>kapua-device-management-wires-internal</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -808,6 +861,11 @@
             <dependency>
                 <groupId>org.eclipse.kapua</groupId>
                 <artifactId>kapua-device-management-configuration-job</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.kapua</groupId>
+                <artifactId>kapua-device-management-wires-job</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -1037,12 +1095,17 @@
             </dependency>
             <dependency>
                 <groupId>org.eclipse.kapua</groupId>
-                <artifactId>kapua-service-elasticsearch-client-api</artifactId>
+                <artifactId>kapua-service-store-engine-client-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.eclipse.kapua</groupId>
-                <artifactId>kapua-service-elasticsearch-client-rest</artifactId>
+                <artifactId>kapua-service-store-engine-client-rest</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.kapua</groupId>
+                <artifactId>kapua-service-elasticsearch-client-rest-elasticsearch</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -1079,6 +1142,12 @@
                 <groupId>org.eclipse.kapua</groupId>
                 <artifactId>kapua-service-authentication-app</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.kapua</groupId>
+                <artifactId>kapua-service-authentication-app</artifactId>
+                <version>${project.version}</version>
+                <classifier>app</classifier>
             </dependency>
             <dependency>
                 <groupId>org.eclipse.kapua</groupId>
@@ -1453,6 +1522,11 @@
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-pool2</artifactId>
                 <version>${commons-pool.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-text</artifactId>
+                <version>${commons-text.version}</version>
             </dependency>
 
             <!-- Apache Httpcomponents -->
@@ -2201,11 +2275,6 @@
                 <artifactId>logback-core</artifactId>
                 <version>${logback.version}</version>
             </dependency>
-            <dependency>
-                <groupId>de.dentrassi.elasticsearch</groupId>
-                <artifactId>log4j2-mock</artifactId>
-                <version>${log4j2-mock.version}</version>
-            </dependency>
             <!-- Logging - Bridge implementations -->
             <dependency>
                 <groupId>org.apache.logging.log4j</groupId>
@@ -2231,6 +2300,11 @@
                 <groupId>org.slf4j</groupId>
                 <artifactId>log4j-over-slf4j</artifactId>
                 <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcprov-jdk15on</artifactId>
+                <version>${bcprov-jdk15on.version}</version>
             </dependency>
 
             <!-- -->
@@ -2497,6 +2571,16 @@
                     </exclusion>
                 </exclusions>
             </dependency>
+            <dependency>
+                <groupId>org.apache.activemq</groupId>
+                <artifactId>activemq-openwire-legacy</artifactId>
+                <version>${activemq-openwire-legacy.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.activemq</groupId>
+                <artifactId>activemq-client</artifactId>
+                <version>${activemq-client.version}</version>
+            </dependency>
 
             <!-- Camel -->
             <dependency>
@@ -2620,6 +2704,7 @@
                 <artifactId>spring-security-core</artifactId>
                 <version>${spring-security.version}</version>
             </dependency>
+
             <dependency>
                 <groupId>org.springframework.security</groupId>
                 <artifactId>spring-security-crypto</artifactId>
@@ -2705,9 +2790,9 @@
             </modules>
         </profile>
 
-        <!-- Profile used only during release process. -->
+        <!-- Profile used only during release process to sign artifacts. -->
         <profile>
-            <id>release</id>
+            <id>sing</id>
             <build>
                 <plugins>
                     <plugin>
@@ -2742,28 +2827,6 @@
                                 </goals>
                             </execution>
                         </executions>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-
-        <!-- Profile used only during deploy. -->
-        <profile>
-            <id>deploy</id>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.sonatype.plugins</groupId>
-                        <artifactId>nexus-staging-maven-plugin</artifactId>
-                        <extensions>true</extensions>
-                        <configuration>
-                            <serverId>ossrh</serverId>
-                            <nexusUrl>https://oss.sonatype.org/</nexusUrl>
-
-                            <autoReleaseAfterClose>false</autoReleaseAfterClose>
-                            <keepStagingRepositoryOnFailure>true</keepStagingRepositoryOnFailure>
-                            <keepStagingRepositoryOnCloseRuleFailure>true</keepStagingRepositoryOnCloseRuleFailure>
-                        </configuration>
                     </plugin>
                 </plugins>
             </build>
@@ -2906,12 +2969,12 @@
 
     <distributionManagement>
         <snapshotRepository>
-            <id>ossrh</id>
-            <url>https://oss.sonatype.org/content/repositories/snapshots</url>
+            <id>central</id>
+            <url>https://central.sonatype.com/repository/maven-snapshots/</url>
         </snapshotRepository>
         <repository>
-            <id>ossrh</id>
-            <url>https://oss.sonatype.org/service/local/staging/deploy/maven2/</url>
+            <id>central</id>
+            <url>https://central.sonatype.com/</url>
         </repository>
     </distributionManagement>
 

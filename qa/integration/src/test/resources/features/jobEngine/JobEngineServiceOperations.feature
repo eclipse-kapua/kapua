@@ -15,9 +15,8 @@
 @jobEngine
 @jobEngineOperations
 
-Feature: JobEngineService stop job tests with online device
-  Job Engine Service test scenarios for stopping job. This feature file contains scenarios for stopping job with one target and one step,
-  one target and multiple steps, multiple targets and one step and multiple targets and multiple steps.
+Feature: Job Engine Service - Operations
+  Job Engine Service tests for basic operations
 
   @setup
   Scenario: Setup test resources
@@ -30,7 +29,7 @@ Feature: JobEngineService stop job tests with online device
       | broker-auth-service |
       | consumer-lifecycle  |
 
-  Scenario: Start a Job - Without JobTarget
+  Scenario: Start - Without JobTarget
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I create a job with the name "Test Job - Empty Targets"
@@ -38,7 +37,7 @@ Feature: JobEngineService stop job tests with online device
     And I start a job
     And An exception was thrown
 
-  Scenario: Start a Job - Without JobStep
+  Scenario: Start - Without JobStep
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I create a device with name "Test Target"
@@ -49,7 +48,7 @@ Feature: JobEngineService stop job tests with online device
     And I start a job
     And An exception was thrown
 
-  Scenario: Start a Job - JobTarget ok
+  Scenario: Start - JobTarget ok
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I start the Kura Mock
@@ -69,7 +68,7 @@ Feature: JobEngineService stop job tests with online device
     Then I confirm that job has 1 job execution
     And I confirm that job target in job has step index 0 and status "PROCESS_OK"
 
-  Scenario: Start a Job - JobTarget failed
+  Scenario: Start - JobTarget failed
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I create a device with name "Test Target"
@@ -87,7 +86,7 @@ Feature: JobEngineService stop job tests with online device
     Then I confirm that job has 1 job execution
     And I confirm that job target in job has step index 0 and status "PROCESS_FAILED"
 
-  Scenario: Start a Job - JobTarget ok then ok
+  Scenario: Start - JobTarget ok then ok
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I start the Kura Mock
@@ -111,7 +110,7 @@ Feature: JobEngineService stop job tests with online device
     Then I confirm that job has 2 job execution
     And I confirm that job target in job has step index 0 and status "PROCESS_OK"
 
-  Scenario: Start a Job - JobTarget failed then ok
+  Scenario: Start - JobTarget failed then ok
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I create a device with name "rpione3"
@@ -136,7 +135,58 @@ Feature: JobEngineService stop job tests with online device
     Then I confirm that job has 2 job execution
     And I confirm that job target in job has step index 0 and status "PROCESS_OK"
 
-  Scenario: Start a Job - Two JobSteps
+  Scenario: Start - job started on selected devices
+
+    Given I login as user with name "kapua-sys" and password "kapua-password"
+    And I create a device with name "rpione3"
+    And I create a job with the name "TestJob"
+    And I add device targets to job
+      | rpione3 |
+    And I create a device with name "rpione4"
+    And I add device targets to job
+      | rpione4 |
+    And I search for step definition with the name
+      | Bundle Start |
+    And I add job step to job with name "Test Step - Bundle Start" and with selected job step definition and properties
+      | name     | type              | value |
+      | bundleId | java.lang.String  | 34    |
+      | timeout  | java.lang.Long    | 5000  |
+    When I start a job for targets
+      | rpione4 |
+    And I wait job to finish its execution up to 10s
+    Then I confirm that job has 1 job execution
+    And I confirm that device job target "rpione3" in job has step index 0 and status "PROCESS_AWAITING"
+    And I confirm that device job target "rpione4" in job has step index 0 and status "PROCESS_FAILED"
+
+  Scenario: Start - JobTarget failed, then "loading status" (process_awaiting), then ok
+
+    Given I login as user with name "kapua-sys" and password "kapua-password"
+    And I create a device with name "rpione3"
+    And I create a job with the name "TestJob"
+    And I add device targets to job
+      | rpione3 |
+    And I search for step definition with the name
+      | Command Execution |
+    And I add job step to job with name "Test Step - Command Exec" and with selected job step definition and properties
+      | name         | type                                                                   | value                                                                                                                                                                                                                                           |
+      | commandInput | org.eclipse.kapua.service.device.management.command.DeviceCommandInput | <?xml version="1.0" encoding="UTF-8"?><commandInput><command>ping</command><arguments><argument>-c</argument><argument>10</argument><argument>8.8.8.8</argument></arguments><timeout>30000</timeout><runAsynch>false</runAsynch></commandInput> |
+      | timeout      | java.lang.Long                                                         | 30000                                                                                                                                                                                                                                           |
+    When I start a job
+    #Now I await some time in order to synch job-engine and the service used to read job executions...
+    And I wait job to finish its execution up to 15s
+    Then I confirm that job has 1 job execution
+    And I confirm that job target in job has step index 0 and status "PROCESS_FAILED"
+    Then I start the Kura Mock
+    And Device birth message is sent
+    And Device "rpione3" is connected within 10s
+    When I start a job
+    And I wait for another job start up to 2s
+    Then I confirm that job has 2 job execution
+    And I confirm that job target in job has step index 0 and status "PROCESS_AWAITING"
+    And I wait job to finish its execution up to 15s
+    And I confirm that job target in job has step index 0 and status "PROCESS_OK"
+
+  Scenario: Start - Two JobSteps
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I start the Kura Mock
@@ -162,7 +212,7 @@ Feature: JobEngineService stop job tests with online device
     Then I confirm that job has 1 job execution
     And I confirm that job target in job has step index 1 and status "PROCESS_OK"
 
-  Scenario: Check a Job - Running status
+  Scenario: Is Running - Check running status
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I start the Kura Mock
@@ -186,7 +236,38 @@ Feature: JobEngineService stop job tests with online device
     Then I confirm that job has 1 job execution
     And I confirm that job target in job has step index 0 and status "PROCESS_OK"
 
-  Scenario: Stop a Job - Not running, never run
+  Scenario: Is Running - multiple Jobs - Check running status
+
+    Given I login as user with name "kapua-sys" and password "kapua-password"
+    And I start the Kura Mock
+    And Device birth message is sent
+    And Device "rpione3" is connected within 10s
+    And I create a job with the name "ThisWontRun"
+    And I create a job with the name "TestJob"
+    And I add device targets to job
+      | rpione3 |
+    And I search for step definition with the name
+      | Command Execution |
+    And I add job step to job with name "Test Step - Command Exec" and with selected job step definition and properties
+      | name         | type                                                                   | value                                                                                                                                                                                                                                           |
+      | commandInput | org.eclipse.kapua.service.device.management.command.DeviceCommandInput | <?xml version="1.0" encoding="UTF-8"?><commandInput><command>ping</command><arguments><argument>-c</argument><argument>10</argument><argument>8.8.8.8</argument></arguments><timeout>30000</timeout><runAsynch>false</runAsynch></commandInput> |
+      | timeout      | java.lang.Long                                                         | 15000                                                                                                                                                                                                                                           |
+    Then I confirm multiple jobs have these running status
+      | ThisWontRun | false |
+      | TestJob | false |
+    When I start a job
+    And I wait for 5 seconds
+    Then I confirm multiple jobs have these running status
+      | ThisWontRun | false |
+      | TestJob | true |
+    When I wait job to finish its execution up to 30s
+    Then I confirm multiple jobs have these running status
+      | ThisWontRun | false |
+      | TestJob | false |
+    Then I confirm that job has 1 job execution
+    And I confirm that job target in job has step index 0 and status "PROCESS_OK"
+
+  Scenario: Stop - Not running, never run
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I create a device with name "Test Target"
     And I create a job with the name "TestJob"
@@ -202,7 +283,7 @@ Feature: JobEngineService stop job tests with online device
     And I stop the job
     And An exception was thrown
 
-  Scenario: Stop a Job - Not running, but was
+  Scenario: Stop - Not running, but was
 
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I start the Kura Mock
@@ -223,7 +304,7 @@ Feature: JobEngineService stop job tests with online device
     And I stop the job
     And An exception was thrown
 
-  Scenario: Stop a Job - Running
+  Scenario: Stop - Running
     Given I login as user with name "kapua-sys" and password "kapua-password"
     And I start the Kura Mock
     And Device birth message is sent

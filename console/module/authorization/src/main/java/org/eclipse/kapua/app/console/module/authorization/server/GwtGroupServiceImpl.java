@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2017, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -17,12 +17,17 @@ import com.extjs.gxt.ui.client.data.BasePagingLoadResult;
 import com.extjs.gxt.ui.client.data.ListLoadResult;
 import com.extjs.gxt.ui.client.data.PagingLoadConfig;
 import com.extjs.gxt.ui.client.data.PagingLoadResult;
+import org.eclipse.kapua.KapuaDuplicateNameException;
+import org.eclipse.kapua.KapuaEntityNotFoundException;
 import org.eclipse.kapua.KapuaException;
 import org.eclipse.kapua.app.console.module.api.client.GwtKapuaException;
 import org.eclipse.kapua.app.console.module.api.server.KapuaRemoteServiceServlet;
 import org.eclipse.kapua.app.console.module.api.server.util.KapuaExceptionHandler;
+import org.eclipse.kapua.app.console.module.api.server.util.UserCreatedByModifiedByUtils;
 import org.eclipse.kapua.app.console.module.api.shared.model.GwtGroupedNVPair;
+import org.eclipse.kapua.app.console.module.api.shared.model.GwtXSRFToken;
 import org.eclipse.kapua.app.console.module.api.shared.util.GwtKapuaCommonsModelConverter;
+import org.eclipse.kapua.app.console.module.api.shared.util.KapuaGwtCommonsModelConverter;
 import org.eclipse.kapua.app.console.module.authorization.shared.model.GwtGroup;
 import org.eclipse.kapua.app.console.module.authorization.shared.model.GwtGroupCreator;
 import org.eclipse.kapua.app.console.module.authorization.shared.model.GwtGroupQuery;
@@ -34,24 +39,28 @@ import org.eclipse.kapua.commons.security.KapuaSecurityUtils;
 import org.eclipse.kapua.locator.KapuaLocator;
 import org.eclipse.kapua.model.id.KapuaId;
 import org.eclipse.kapua.service.authorization.group.Group;
+import org.eclipse.kapua.service.authorization.group.GroupAttributes;
 import org.eclipse.kapua.service.authorization.group.GroupCreator;
 import org.eclipse.kapua.service.authorization.group.GroupFactory;
 import org.eclipse.kapua.service.authorization.group.GroupListResult;
 import org.eclipse.kapua.service.authorization.group.GroupQuery;
 import org.eclipse.kapua.service.authorization.group.GroupService;
+import org.eclipse.kapua.service.device.registry.Device;
+import org.eclipse.kapua.service.device.registry.DeviceRegistryService;
+import org.eclipse.kapua.service.tag.Tag;
+import org.eclipse.kapua.service.tag.TagService;
 import org.eclipse.kapua.service.user.User;
-import org.eclipse.kapua.service.user.UserFactory;
-import org.eclipse.kapua.service.user.UserListResult;
 import org.eclipse.kapua.service.user.UserService;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
 public class GwtGroupServiceImpl extends KapuaRemoteServiceServlet implements GwtGroupService {
 
+    private static final String ENTITY_INFO = "entityInfo";
     private static final long serialVersionUID = 929002466564699535L;
 
     private static final KapuaLocator LOCATOR = KapuaLocator.getInstance();
@@ -59,173 +68,277 @@ public class GwtGroupServiceImpl extends KapuaRemoteServiceServlet implements Gw
     private static final GroupService GROUP_SERVICE = LOCATOR.getService(GroupService.class);
     private static final GroupFactory GROUP_FACTORY = LOCATOR.getFactory(GroupFactory.class);
 
-    private static final UserService USER_SERVICE = LOCATOR.getService(UserService.class);
-    private static final UserFactory USER_FACTORY = LOCATOR.getFactory(UserFactory.class);
-
-    private static final String ENTITY_INFO = "entityInfo";
 
     @Override
     public GwtGroup create(GwtGroupCreator gwtGroupCreator) throws GwtKapuaException {
-        GwtGroup gwtGroup = null;
         try {
             KapuaId scopeId = KapuaEid.parseCompactId(gwtGroupCreator.getScopeId());
 
             GroupCreator groupCreator = GROUP_FACTORY.newCreator(scopeId, gwtGroupCreator.getName());
             groupCreator.setDescription(gwtGroupCreator.getDescription());
+            groupCreator.setDomain(gwtGroupCreator.getDomain());
+
             Group group = GROUP_SERVICE.create(groupCreator);
 
-            gwtGroup = KapuaGwtAuthorizationModelConverter.convertGroup(group);
+            return KapuaGwtAuthorizationModelConverter.convertGroup(group);
         } catch (Exception e) {
-            KapuaExceptionHandler.handle(e);
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
         }
-        return gwtGroup;
     }
 
     @Override
     public GwtGroup update(GwtGroup gwtGroup) throws GwtKapuaException {
-        GwtGroup gwtGroupUpdated = null;
         try {
             KapuaId scopeId = KapuaEid.parseCompactId(gwtGroup.getScopeId());
             KapuaId groupId = KapuaEid.parseCompactId(gwtGroup.getId());
 
             Group group = GROUP_SERVICE.find(scopeId, groupId);
 
-            if (group != null) {
-                group.setName(gwtGroup.getGroupName());
-                group.setDescription(gwtGroup.getUnescapedDescription());
-                GROUP_SERVICE.update(group);
-                gwtGroupUpdated = KapuaGwtAuthorizationModelConverter.convertGroup(GROUP_SERVICE.find(group.getScopeId(), group.getId()));
+            if (group == null) {
+                throw new KapuaEntityNotFoundException(Group.TYPE, groupId);
             }
+
+            group.setName(gwtGroup.getGroupName());
+            group.setDescription(gwtGroup.getUnescapedDescription());
+            group.setDomain(gwtGroup.getDomain());
+            group.setOptlock(gwtGroup.getOptlock());
+
+            GROUP_SERVICE.update(group);
+
+            return KapuaGwtAuthorizationModelConverter.convertGroup(GROUP_SERVICE.find(group.getScopeId(), group.getId()));
         } catch (Exception e) {
-            KapuaExceptionHandler.handle(e);
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
         }
-        return gwtGroupUpdated;
     }
 
     @Override
     public GwtGroup find(String scopeShortId, String groupShortId) throws GwtKapuaException {
-        GwtGroup gwtGroup = null;
         try {
             KapuaId scopeId = KapuaEid.parseCompactId(scopeShortId);
             KapuaId groupId = KapuaEid.parseCompactId(groupShortId);
 
             Group group = GROUP_SERVICE.find(scopeId, groupId);
 
-            if (group != null) {
-                gwtGroup = KapuaGwtAuthorizationModelConverter.convertGroup(group);
-            }
+            return KapuaGwtAuthorizationModelConverter.convertGroup(group);
         } catch (Exception e) {
-            KapuaExceptionHandler.handle(e);
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
         }
-
-        return gwtGroup;
     }
 
     @Override
-    public PagingLoadResult<GwtGroup> query(PagingLoadConfig loadConfig,
-                                            final GwtGroupQuery gwtGroupQuery) throws GwtKapuaException {
-        int totalLength = 0;
-        List<GwtGroup> gwtGroupList = new ArrayList<GwtGroup>();
+    public PagingLoadResult<GwtGroup> query(PagingLoadConfig loadConfig, GwtGroupQuery gwtGroupQuery) throws GwtKapuaException {
         try {
             GroupQuery groupQuery = GwtKapuaAuthorizationModelConverter.convertGroupQuery(loadConfig, gwtGroupQuery);
+
             GroupListResult groups = GROUP_SERVICE.query(groupQuery);
-            totalLength = groups.getTotalCount().intValue();
 
+            List<GwtGroup> gwtGroupList = new ArrayList<GwtGroup>();
             if (!groups.isEmpty()) {
-                UserListResult usernames = KapuaSecurityUtils.doPrivileged(new Callable<UserListResult>() {
 
-                    @Override
-                    public UserListResult call() throws Exception {
-                        return USER_SERVICE.query(USER_FACTORY.newQuery(null));
-                    }
-                });
+                Map<KapuaId, String> idUsernameMap = UserCreatedByModifiedByUtils.resolveFromListResult(groups);
 
-                Map<String, String> usernameMap = new HashMap<String, String>();
-                for (User user : usernames.getItems()) {
-                    usernameMap.put(user.getId().toCompactId(), user.getName());
-                }
+                for (Group group : groups.getItems()) {
+                    GwtGroup gwtGroup = KapuaGwtAuthorizationModelConverter.convertGroup(group);
 
-                for (Group g : groups.getItems()) {
-                    GwtGroup gwtGroup = KapuaGwtAuthorizationModelConverter.convertGroup(g);
-                    gwtGroup.setCreatedByName(usernameMap.get(g.getCreatedBy().toCompactId()));
+                    gwtGroup.setCreatedByName(idUsernameMap.get(group.getCreatedBy()));
+                    gwtGroup.setModifiedByName(idUsernameMap.get(group.getModifiedBy()));
+
                     gwtGroupList.add(gwtGroup);
                 }
             }
-        } catch (Exception e) {
-            KapuaExceptionHandler.handle(e);
-        }
 
-        return new BasePagingLoadResult<GwtGroup>(gwtGroupList, loadConfig.getOffset(), totalLength);
+            return new BasePagingLoadResult<GwtGroup>(gwtGroupList, loadConfig.getOffset(), groups.getTotalCount().intValue());
+        } catch (Exception e) {
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
+        }
     }
 
     @Override
     public void delete(String scopeIdString, String groupIdString) throws GwtKapuaException {
-
         try {
             KapuaId scopeId = KapuaEid.parseCompactId(scopeIdString);
             KapuaId groupId = GwtKapuaCommonsModelConverter.convertKapuaId(groupIdString);
 
             GROUP_SERVICE.delete(scopeId, groupId);
         } catch (Exception e) {
-            KapuaExceptionHandler.handle(e);
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
         }
-
     }
 
     @Override
-    public ListLoadResult<GwtGroupedNVPair> getGroupDescription(String scopeShortId,
-                                                                String groupShortId) throws GwtKapuaException {
-        List<GwtGroupedNVPair> gwtGroupDescription = new ArrayList<GwtGroupedNVPair>();
+    public ListLoadResult<GwtGroupedNVPair> getGroupDescription(String scopeShortId, String groupShortId) throws GwtKapuaException {
         try {
-            final KapuaId scopeId = KapuaEid.parseCompactId(scopeShortId);
+            KapuaId scopeId = KapuaEid.parseCompactId(scopeShortId);
             KapuaId groupId = KapuaEid.parseCompactId(groupShortId);
 
-            final Group group = GROUP_SERVICE.find(scopeId, groupId);
+            Group group = GROUP_SERVICE.find(scopeId, groupId);
 
-            //TODO: #LAYER_VIOLATION - user lookup should not be done here (horribly inefficient)
-            UserListResult userListResult = KapuaSecurityUtils.doPrivileged(new Callable<UserListResult>() {
-
-                @Override
-                public UserListResult call() throws Exception {
-                    return USER_SERVICE.query(USER_FACTORY.newQuery(null));
-                }
-            });
-
-            Map<String, String> usernameMap = new HashMap<String, String>();
-            for (User user : userListResult.getItems()) {
-                usernameMap.put(user.getId().toCompactId(), user.getName());
-            }
-
+            List<GwtGroupedNVPair> gwtGroupDescription = new ArrayList<GwtGroupedNVPair>();
             if (group != null) {
                 // gwtGroupDescription.add(new GwtGroupedNVPair("Entity", "Scope
                 // Id", KapuaGwtAuthenticationModelConverter.convertKapuaId(group.getScopeId())));
                 gwtGroupDescription.add(new GwtGroupedNVPair("accessGroupInfo", "accessGroupName", group.getName()));
                 gwtGroupDescription.add(new GwtGroupedNVPair("accessGroupInfo", "accessGroupDescription", group.getDescription()));
-                gwtGroupDescription.add(new GwtGroupedNVPair(ENTITY_INFO, "accessGroupModifiedOn", group.getModifiedOn()));
-                gwtGroupDescription.add(new GwtGroupedNVPair(ENTITY_INFO, "accessGroupModifiedBy", group.getModifiedBy() != null ? usernameMap.get(group.getModifiedBy().toCompactId()) : null));
+                gwtGroupDescription.add(new GwtGroupedNVPair("accessGroupInfo", "accessGroupDomain", group.getDomain()));
                 gwtGroupDescription.add(new GwtGroupedNVPair(ENTITY_INFO, "accessGroupCreatedOn", group.getCreatedOn()));
-                gwtGroupDescription.add(new GwtGroupedNVPair(ENTITY_INFO, "accessGroupCreatedBy", group.getCreatedBy() != null ? usernameMap.get(group.getCreatedBy().toCompactId()) : null));
+                gwtGroupDescription.add(new GwtGroupedNVPair(ENTITY_INFO, "accessGroupCreatedBy", UserCreatedByModifiedByUtils.resolveFromId(group.getCreatedBy())));
+                gwtGroupDescription.add(new GwtGroupedNVPair(ENTITY_INFO, "accessGroupModifiedOn", group.getModifiedOn()));
+                gwtGroupDescription.add(new GwtGroupedNVPair(ENTITY_INFO, "accessGroupModifiedBy", UserCreatedByModifiedByUtils.resolveFromId(group.getModifiedBy())));
 
             }
+
+            return new BaseListLoadResult<GwtGroupedNVPair>(gwtGroupDescription);
         } catch (Exception e) {
-            KapuaExceptionHandler.handle(e);
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
         }
-        return new BaseListLoadResult<GwtGroupedNVPair>(gwtGroupDescription);
     }
 
     @Override
     public List<GwtGroup> findAll(String scopeId) throws GwtKapuaException {
-        List<GwtGroup> groupList = new ArrayList<GwtGroup>();
-        GroupQuery query = GROUP_FACTORY.newQuery(GwtKapuaCommonsModelConverter.convertKapuaId(scopeId));
+        return findAll(scopeId, null);
+    }
+
+    @Override
+    public List<GwtGroup> findAll(String scopeId, String domain) throws GwtKapuaException {
         try {
+            GroupQuery query = GROUP_FACTORY.newQuery(GwtKapuaCommonsModelConverter.convertKapuaId(scopeId));
+
+            if (domain != null) {
+                query.setPredicate(
+                        query.attributePredicate(GroupAttributes.DOMAIN, domain)
+                );
+            }
+
             GroupListResult result = GROUP_SERVICE.query(query);
+
+            List<GwtGroup> groupList = new ArrayList<GwtGroup>();
             for (Group group : result.getItems()) {
                 groupList.add(KapuaGwtAuthorizationModelConverter.convertGroup(group));
             }
+
+            return groupList;
         } catch (KapuaException e) {
-            KapuaExceptionHandler.handle(e);
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
         }
-        return groupList;
     }
 
+
+
+    @Override
+    public PagingLoadResult<GwtGroup> findByDeviceId(PagingLoadConfig loadConfig, String gwtScopeId, String gwtDeviceId) throws GwtKapuaException {
+        try {
+            KapuaId scopeId = GwtKapuaCommonsModelConverter.convertKapuaId(gwtScopeId);
+            KapuaId deviceId = GwtKapuaCommonsModelConverter.convertKapuaId(gwtDeviceId);
+
+            DeviceRegistryService deviceRegistryService = LOCATOR.getService(DeviceRegistryService.class);
+            Device device = deviceRegistryService.find(scopeId, deviceId);
+            if (device.getGroupIds().isEmpty()) {
+                return new BasePagingLoadResult<GwtGroup>(new ArrayList<GwtGroup>(), 0, 0);
+            }
+
+            GwtGroupQuery gwtGroupQuery = new GwtGroupQuery();
+            gwtGroupQuery.setScopeId(gwtScopeId);
+
+            List<String> gwtGroupIds = new ArrayList<String>();
+            for (KapuaId groupId : device.getGroupIds()) {
+                gwtGroupIds.add(KapuaGwtCommonsModelConverter.convertKapuaId(groupId));
+            }
+            gwtGroupQuery.setIds(gwtGroupIds);
+
+            return query(loadConfig, gwtGroupQuery);
+        } catch (KapuaException e) {
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
+        }
+    }
+
+    @Override
+    public PagingLoadResult<GwtGroup> findByUserId(PagingLoadConfig loadConfig, String scopeIdString, String userIdString) throws GwtKapuaException {
+        try {
+            KapuaId scopeId = GwtKapuaCommonsModelConverter.convertKapuaId(scopeIdString);
+            KapuaId userId = GwtKapuaCommonsModelConverter.convertKapuaId(userIdString);
+
+            UserService userRegistryService = LOCATOR.getService(UserService.class);
+            User user = userRegistryService.find(scopeId, userId);
+            if (user.getGroupIds().isEmpty()) {
+                return new BasePagingLoadResult<GwtGroup>(new ArrayList<GwtGroup>(), 0, 0);
+            }
+
+            GwtGroupQuery gwtGroupQuery = new GwtGroupQuery();
+            gwtGroupQuery.setScopeId(scopeIdString);
+
+            List<String> gwtGroupIds = new ArrayList<String>();
+            for (KapuaId groupId : user.getGroupIds()) {
+                gwtGroupIds.add(KapuaGwtCommonsModelConverter.convertKapuaId(groupId));
+            }
+            gwtGroupQuery.setIds(gwtGroupIds);
+
+            return query(loadConfig, gwtGroupQuery);
+        } catch (KapuaException e) {
+            throw KapuaExceptionHandler.buildExceptionFromError(e);
+        }
+    }
+
+
+    @Override
+    public void addGroupTag(GwtXSRFToken xsrfToken, String scopeIdString, String groupIdString, String tagIdString) throws GwtKapuaException {
+        // Checking validity of the given XSRF Token
+        checkXSRFToken(xsrfToken);
+
+        try {
+            final KapuaId scopeId = KapuaEid.parseCompactId(scopeIdString);
+            final KapuaId groupId = KapuaEid.parseCompactId(groupIdString);
+            KapuaId tagId = KapuaEid.parseCompactId(tagIdString);
+
+            KapuaLocator locator = KapuaLocator.getInstance();
+            final GroupService groupService = locator.getService(GroupService.class);
+            TagService tagService = locator.getService(TagService.class);
+            Group group = KapuaSecurityUtils.doPrivileged(new Callable<Group>() {
+
+                @Override
+                public Group call() throws KapuaException {
+                    return groupService.find(scopeId, groupId);
+                }
+            });
+
+            Set<KapuaId> tagIds = group.getTagIds();
+            if (tagIds.contains(tagId)) {
+                Tag tag = tagService.find(scopeId, tagId);
+                if (tag != null) {
+                    throw new KapuaDuplicateNameException(tag.getName());
+                }
+            }
+            tagIds.add(tagId);
+            group.setTagIds(tagIds);
+
+            groupService.update(group);
+
+        } catch (Throwable t) {
+            throw KapuaExceptionHandler.buildExceptionFromError(t);
+        }
+    }
+
+    @Override
+    public void deleteGroupTag(GwtXSRFToken xsrfToken, String scopeIdString, String groupIdString, String tagIdString) throws GwtKapuaException {
+        // Checking validity of the given XSRF Token
+        checkXSRFToken(xsrfToken);
+
+        try {
+            KapuaId scopeId = KapuaEid.parseCompactId(scopeIdString);
+            KapuaId groupId = KapuaEid.parseCompactId(groupIdString);
+            KapuaId tagId = KapuaEid.parseCompactId(tagIdString);
+
+            KapuaLocator locator = KapuaLocator.getInstance();
+            GroupService groupService = locator.getService(GroupService.class);
+
+            Group group = groupService.find(scopeId, groupId);
+
+            Set<KapuaId> tagIds = group.getTagIds();
+            tagIds.remove(tagId);
+            group.setTagIds(tagIds);
+
+            groupService.update(group);
+        } catch (Throwable t) {
+            throw KapuaExceptionHandler.buildExceptionFromError(t);
+        }
+    }
 }

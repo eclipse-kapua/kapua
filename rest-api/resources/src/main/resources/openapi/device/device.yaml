@@ -14,34 +14,6 @@ info:
 paths: { }
 
 components:
-  parameters:
-    deviceId:
-      name: deviceId
-      in: path
-      description: The ID of the Device on which to perform the operation
-      schema:
-        $ref: '../openapi.yaml#/components/schemas/kapuaId'
-      required: true
-    timeout:
-      name: timeout
-      in: query
-      description: The timeout for the request in milliseconds
-      schema:
-        type: integer
-        default: 30000
-    fetchAttributes:
-      name: fetchAttributes
-      in: query
-      schema:
-        type: array
-        items:
-          $ref: '#/components/schemas/fetchAttribute'
-    clientId:
-      name: clientId
-      in: query
-      description: The client id to filter results
-      schema:
-        type: string
   schemas:
     device:
       allOf:
@@ -49,9 +21,22 @@ components:
         - type: object
           properties:
             groupId:
+              deprecated: true
+              description: The Group Id to which this Device is assigned to. Deprecated. Please make use of 'groupIds' property.
               allOf:
                 - $ref: '../openapi.yaml#/components/schemas/kapuaId'
-                - description: The ID of the Access Group to which this Device is assigned to
+            groupIds:
+              description: A list of Group Ids linked to the Device
+              type: array
+              items:
+                allOf:
+                  - $ref: '../openapi.yaml#/components/schemas/kapuaId'
+            tagIds:
+              description: A list of Tag Ids linked to the Device
+              type: array
+              items:
+                allOf:
+                  - $ref: '../openapi.yaml#/components/schemas/kapuaId'
             clientId:
               type: string
               readOnly: true
@@ -146,11 +131,6 @@ components:
               items:
                 allOf:
                   - $ref: '#/components/schemas/deviceExtendedProperty'
-            tagIds:
-              type: array
-              items:
-                allOf:
-                  - $ref: '../openapi.yaml#/components/schemas/kapuaId'
       example:
         type: device
         id: dIVxI5QpFUI
@@ -160,7 +140,10 @@ components:
         modifiedOn: '2019-09-12T12:08:12.179Z'
         modifiedBy: AQ
         optlock: 1
+        tagIds: [ dIVxI5QpFUI ]
+        groupIds: [ dIVxI5QpFUI, FJ6-FLuIcok ]
         clientId: testDevice
+        connectionId: Gd1BfeWwh3s
         status: ENABLED
         displayName: Test Device
         serialNumber: "1234567890"
@@ -181,20 +164,37 @@ components:
             name: CPU Cores
             value: 4
         tamperStatus: NOT_TAMPERED
-        tagIds: [ ]
     deviceCreator:
       allOf:
         - $ref: '../openapi.yaml#/components/schemas/kapuaUpdatableEntityCreator'
         - type: object
           properties:
             groupId:
+              deprecated: true
+              description: The Group Id to which this Device is assigned to. Deprecated. Please make use of 'groupIds' property.
               allOf:
                 - $ref: '../openapi.yaml#/components/schemas/kapuaId'
-                - description: The ID of the Access Group to which this Device is assigned to
+            groupIds:
+              description: A list of Group Ids to link to the Device
+              type: array
+              items:
+                allOf:
+                  - $ref: '../openapi.yaml#/components/schemas/kapuaId'
+            tagIds:
+              description: A list of Tag Ids to link to the Device
+              type: array
+              items:
+                allOf:
+                  - $ref: '../openapi.yaml#/components/schemas/kapuaId'
             clientId:
               type: string
               readOnly: true
               description: The Kura Client ID of this device
+            connectionId:
+              allOf:
+                - $ref: '../openapi.yaml#/components/schemas/kapuaId'
+                - description: The ID of the Connection of this Device
+                  readOnly: true
             status:
               $ref: '#/components/schemas/deviceStatus'
             lastEventId:
@@ -271,18 +271,15 @@ components:
             tamperStatus:
               description: The tamper status of the Device
               type: string
-            tagIds:
-              description: A list of tag ID to link to the Device
-              type: array
-              items:
-                allOf:
-                  - $ref: '../openapi.yaml#/components/schemas/kapuaId'
           required:
             - clientId
           example:
+            tagIds: [ dIVxI5QpFUI ]
+            groupIds: [ dIVxI5QpFUI, FJ6-FLuIcok ]
             clientId: testDevice
             status: ENABLED
             displayName: Test Device
+            connectionId: Gd1BfeWwh3s
             serialNumber: "1234567890"
             modelId: Test Model
             biosVersion: N/A
@@ -293,7 +290,6 @@ components:
             acceptEncoding: gzip
             deviceCredentialsMode: LOOSE
             tamperStatus: NOT_TAMPERED
-            tagIds: []
     deviceListResult:
       allOf:
         - $ref: '../openapi.yaml#/components/schemas/kapuaListResult'

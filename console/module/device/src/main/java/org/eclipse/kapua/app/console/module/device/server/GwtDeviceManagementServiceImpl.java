@@ -12,8 +12,28 @@
  *******************************************************************************/
 package org.eclipse.kapua.app.console.module.device.server;
 
-import com.extjs.gxt.ui.client.data.BaseListLoadResult;
-import com.extjs.gxt.ui.client.data.ListLoadResult;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.URLConnection;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Map.Entry;
+import java.util.StringTokenizer;
+
+import javax.xml.namespace.QName;
+
 import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.imaging.ImageFormat;
 import org.apache.commons.imaging.ImageFormats;
@@ -44,13 +64,13 @@ import org.eclipse.kapua.app.console.module.device.shared.model.management.packa
 import org.eclipse.kapua.app.console.module.device.shared.model.management.packages.GwtPackageOperation;
 import org.eclipse.kapua.app.console.module.device.shared.model.management.packages.GwtPackageUninstallRequest;
 import org.eclipse.kapua.app.console.module.device.shared.service.GwtDeviceManagementService;
-import org.eclipse.kapua.commons.configuration.metatype.Password;
 import org.eclipse.kapua.commons.model.id.KapuaEid;
 import org.eclipse.kapua.locator.KapuaLocator;
 import org.eclipse.kapua.model.config.metatype.KapuaTad;
 import org.eclipse.kapua.model.config.metatype.KapuaTicon;
 import org.eclipse.kapua.model.config.metatype.KapuaTocd;
 import org.eclipse.kapua.model.config.metatype.KapuaToption;
+import org.eclipse.kapua.model.config.metatype.Password;
 import org.eclipse.kapua.model.id.KapuaId;
 import org.eclipse.kapua.service.device.management.bundle.DeviceBundle;
 import org.eclipse.kapua.service.device.management.bundle.DeviceBundleManagementService;
@@ -82,29 +102,12 @@ import org.eclipse.kapua.service.device.management.packages.model.uninstall.Devi
 import org.eclipse.kapua.service.device.management.snapshot.DeviceSnapshot;
 import org.eclipse.kapua.service.device.management.snapshot.DeviceSnapshotManagementService;
 import org.eclipse.kapua.service.device.management.snapshot.DeviceSnapshots;
+import org.eclipse.kapua.service.device.management.wire.DeviceWiresManagementService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.xml.namespace.QName;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.URL;
-import java.net.URLConnection;
-import java.security.MessageDigest;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Map.Entry;
-import java.util.StringTokenizer;
+import com.extjs.gxt.ui.client.data.BaseListLoadResult;
+import com.extjs.gxt.ui.client.data.ListLoadResult;
 
 /**
  * The server side implementation of the Device RPC service.
@@ -137,6 +140,8 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
     private static final DevicePackageFactory DEVICE_PACKAGE_FACTORY = LOCATOR.getFactory(DevicePackageFactory.class);
 
     private static final DeviceSnapshotManagementService SNAPSHOT_MANAGEMENT_SERVICE = LOCATOR.getService(DeviceSnapshotManagementService.class);
+
+    private static final DeviceWiresManagementService WIRE_MANAGEMENT_SERVICE = LOCATOR.getService(DeviceWiresManagementService.class);
 
     // Packages
     @Override
@@ -200,7 +205,7 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
             packageDownloadRequest.setPassword(gwtPackageInstallRequest.getPassword());
             packageDownloadRequest.setFileHash(gwtPackageInstallRequest.getFileHash());
             packageDownloadRequest.setFileType(FileType.valueOf(gwtPackageInstallRequest.getFileType()));
-            packageDownloadRequest.setInstall(true); // Always install
+            packageDownloadRequest.setInstall(gwtPackageInstallRequest.getInstall());
             packageDownloadRequest.setReboot(gwtPackageInstallRequest.isReboot());
             packageDownloadRequest.setRebootDelay(gwtPackageInstallRequest.getRebootDelay());
 
@@ -270,122 +275,14 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
     @Override
     public List<GwtConfigComponent> findDeviceConfigurations(GwtDevice device)
             throws GwtKapuaException {
-        List<GwtConfigComponent> gwtConfigs = new ArrayList<GwtConfigComponent>();
+        List<GwtConfigComponent> gwtConfigs;
         try {
             KapuaId scopeId = KapuaEid.parseCompactId(device.getScopeId());
             KapuaId deviceId = KapuaEid.parseCompactId(device.getId());
+
             // Get the configuration
             DeviceConfiguration deviceConfigurations = CONFIGURATION_MANAGEMENT_SERVICE.get(scopeId, deviceId, null, null, null);
-
-            if (deviceConfigurations != null) {
-
-                // sort the list alphabetically by service name
-                List<DeviceComponentConfiguration> configs = deviceConfigurations.getComponentConfigurations();
-                Collections.sort(configs, new Comparator<DeviceComponentConfiguration>() {
-
-                    @Override
-                    public int compare(DeviceComponentConfiguration arg0, DeviceComponentConfiguration arg1) {
-                        String name0 = arg0.getId();
-                        String name1 = arg1.getId();
-
-                        if (name0.contains(".")) {
-                            name0 = name0.substring(name0.lastIndexOf('.'));
-                        }
-                        if (name1.contains(".")) {
-                            name1 = name1.substring(name1.lastIndexOf('.'));
-                        }
-
-                        return name0.compareTo(name1);
-                    }
-                });
-                // Prepare results
-                List<String> serviceIgnore = CONSOLE_SETTING.getList(String.class, ConsoleSettingKeys.DEVICE_CONFIGURATION_SERVICE_IGNORE);
-
-                for (DeviceComponentConfiguration config : deviceConfigurations.getComponentConfigurations()) {
-
-                    // ignore items we want to hide
-                    if (serviceIgnore != null && serviceIgnore.contains(config.getId())) {
-                        continue;
-                    }
-
-                    KapuaTocd ocd = config.getDefinition();
-                    if (ocd != null) {
-                        GwtConfigComponent gwtConfig = new GwtConfigComponent();
-                        gwtConfig.setId(config.getId());
-                        if (config.getProperties() != null && config.getProperties().get("service.factoryPid") != null) {
-                            String componentName = config.getId().substring(config.getId().lastIndexOf('.') + 1);
-                            gwtConfig.setName(componentName);
-                        } else if (config.getId().indexOf('.') == -1) {
-                            gwtConfig.setName(config.getId());
-                        } else {
-                            gwtConfig.setName(ocd.getName());
-                        }
-                        gwtConfig.setDescription(ocd.getDescription());
-                        if (ocd.getIcon() != null && !ocd.getIcon().isEmpty()) {
-                            KapuaTicon icon = ocd.getIcon().get(0);
-
-                            checkIconResource(icon);
-
-                            gwtConfig.setComponentIcon(icon.getResource());
-                        }
-
-                        List<GwtConfigParameter> gwtParams = new ArrayList<GwtConfigParameter>();
-                        gwtConfig.setParameters(gwtParams);
-                        for (KapuaTad ad : ocd.getAD()) {
-                            if (ad != null) {
-                                GwtConfigParameter gwtParam = new GwtConfigParameter();
-                                gwtParam.setId(ad.getId());
-                                gwtParam.setName(ad.getName());
-                                gwtParam.setDescription(ad.getDescription());
-                                gwtParam.setType(GwtConfigParameterType.fromString(ad.getType().value()));
-                                gwtParam.setRequired(ad.isRequired());
-                                gwtParam.setCardinality(ad.getCardinality());
-                                if (ad.getOption() != null && !ad.getOption().isEmpty()) {
-                                    Map<String, String> options = new HashMap<String, String>();
-                                    for (KapuaToption option : ad.getOption()) {
-                                        options.put(option.getLabel(), option.getValue());
-                                    }
-                                    gwtParam.setOptions(options);
-                                }
-                                gwtParam.setMin(ad.getMin());
-                                gwtParam.setMax(ad.getMax());
-                                Map<String, String> gwtEntries = new HashMap<String, String>();
-                                for (Entry<QName, String> entry : ad.getOtherAttributes().entrySet()) {
-                                    gwtEntries.put(entry.getKey().toString(), entry.getValue());
-                                }
-                                gwtParam.setOtherAttributes(gwtEntries);
-
-                                if (config.getProperties() != null) {
-
-                                    // handle the value based on the cardinality of the attribute
-                                    int cardinality = ad.getCardinality();
-                                    Object value = config.getProperties().get(ad.getId());
-                                    if (value != null) {
-
-                                        if (cardinality == 0 || cardinality == 1 || cardinality == -1) {
-                                            gwtParam.setValue(GwtConfigParameterType.PASSWORD.equals(gwtParam.getType()) ? PASSWORD_PLACEHOLDER : value.toString());
-                                        } else {
-                                            // this could be an array value
-                                            if (value instanceof Object[]) {
-                                                Object[] objValues = (Object[]) value;
-                                                List<String> strValues = new ArrayList<String>();
-                                                for (Object v : objValues) {
-                                                    if (v != null) {
-                                                        strValues.add(v.toString());
-                                                    }
-                                                }
-                                                gwtParam.setValues(strValues.toArray(new String[]{}));
-                                            }
-                                        }
-                                    }
-                                    gwtParams.add(gwtParam);
-                                }
-                            }
-                        }
-                        gwtConfigs.add(gwtConfig);
-                    }
-                }
-            }
+            gwtConfigs = convertDeviceConfigsToGwtConfigs(deviceConfigurations);
         } catch (Throwable t) {
             throw KapuaExceptionHandler.buildExceptionFromError(t);
         }
@@ -397,34 +294,7 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
             throws GwtKapuaException {
         // Checking validity of the given XSRF Token
         checkXSRFToken(xsrfToken);
-        // Set name and properties
-        DeviceComponentConfiguration compConfig = DEVICE_CONFIGURATION_FACTORY.newComponentConfigurationInstance(gwtCompConfig.getUnescapedComponentId());
-        compConfig.setName(gwtCompConfig.getUnescapedComponentName());
-
-        Map<String, Object> compProps = new HashMap<String, Object>();
-        for (GwtConfigParameter gwtConfigParam : gwtCompConfig.getParameters()) {
-
-            Object objValue;
-            int cardinality = gwtConfigParam.getCardinality();
-            if (cardinality == 0 || cardinality == 1 || cardinality == -1) {
-
-                String strValue = gwtConfigParam.getValue();
-
-                if (GwtConfigParameterType.PASSWORD.equals(gwtConfigParam.getType()) && PASSWORD_PLACEHOLDER.equals(strValue)) {
-                    continue;
-                }
-
-                objValue = getObjectValue(gwtConfigParam, strValue);
-            } else {
-
-                String[] strValues = gwtConfigParam.getValues();
-                objValue = getObjectValue(gwtConfigParam, strValues);
-            }
-
-            compProps.put(gwtConfigParam.getId(), objValue);
-        }
-        compConfig.setProperties(compProps);
-
+        DeviceComponentConfiguration compConfig = convertGwtConfigsToDeviceConfigs(gwtCompConfig);
         // execute the update
         try {
             KapuaId scopeId = KapuaEid.parseCompactId(gwtDevice.getScopeId());
@@ -504,7 +374,8 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
 
             deviceConfigurationStoreSettings = DEVICE_CONFIGURATION_STORE_SERVICE.getApplicationSettings(scopeId, deviceId);
             gwtDeviceConfigurationStoreSettings = new GwtDeviceConfigurationStoreSettings();
-            gwtDeviceConfigurationStoreSettings.setStoreEnablementPolicy(GwtDeviceConfigurationStoreSettings.GwtDeviceConfigurationStoreEnablementPolicy.valueOf(deviceConfigurationStoreSettings.getEnablementPolicy().name()));
+            gwtDeviceConfigurationStoreSettings.setStoreEnablementPolicy(
+                    GwtDeviceConfigurationStoreSettings.GwtDeviceConfigurationStoreEnablementPolicy.valueOf(deviceConfigurationStoreSettings.getEnablementPolicy().name()));
             return gwtDeviceConfigurationStoreSettings;
         } catch (Throwable t) {
             throw KapuaExceptionHandler.buildExceptionFromError(t);
@@ -512,7 +383,8 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
     }
 
     @Override
-    public void setApplicationSettings(GwtXSRFToken xsrfToken, String scopeIdString, String deviceIdString, GwtDeviceConfigurationStoreSettings gwtDeviceConfigurationStoreSettings) throws GwtKapuaException {
+    public void setApplicationSettings(GwtXSRFToken xsrfToken, String scopeIdString, String deviceIdString, GwtDeviceConfigurationStoreSettings gwtDeviceConfigurationStoreSettings)
+            throws GwtKapuaException {
         checkXSRFToken(xsrfToken);
 
         try {
@@ -641,6 +513,64 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
         }
     }
 
+    @Override
+    public void deleteWireGraphConfiguration(GwtXSRFToken xsrfToken, GwtDevice device)
+            throws GwtKapuaException {
+        // Checking validity of the given XSRF Token
+        checkXSRFToken(xsrfToken);
+
+        try {
+            KapuaId scopeId = KapuaEid.parseCompactId(device.getScopeId());
+            KapuaId deviceId = KapuaEid.parseCompactId(device.getId());
+
+            WIRE_MANAGEMENT_SERVICE.del(scopeId, deviceId, null);
+        } catch (Throwable t) {
+            throw KapuaExceptionHandler.buildExceptionFromError(t);
+        }
+    }
+
+    @Override
+    public void updateWireGraphConfiguration(GwtXSRFToken xsrfToken, GwtDevice device, List<GwtConfigComponent> wireGraphConfiguration)
+            throws GwtKapuaException {
+        // Checking validity of the given XSRF Token
+        checkXSRFToken(xsrfToken);
+        DeviceConfiguration wireConfig = DEVICE_CONFIGURATION_FACTORY.newConfigurationInstance();
+        for (GwtConfigComponent gwtConfigComponent : wireGraphConfiguration) {
+            wireConfig.getComponentConfigurations().add(convertGwtConfigsToDeviceConfigs(gwtConfigComponent));
+        }
+
+        try {
+            KapuaId scopeId = KapuaEid.parseCompactId(device.getScopeId());
+            KapuaId deviceId = KapuaEid.parseCompactId(device.getId());
+
+            WIRE_MANAGEMENT_SERVICE.put(scopeId, deviceId, wireConfig, null);
+            // Add an additional delay after the wire graph update
+            // to give the time to the device to apply the received
+            // configuration
+            Thread.sleep(1000);
+        } catch (Throwable t) {
+            throw KapuaExceptionHandler.buildExceptionFromError(t);
+        }
+    }
+
+    @Override
+    public List<GwtConfigComponent> getWireGraphConfiguration(GwtXSRFToken xsrfToken, GwtDevice device)
+            throws GwtKapuaException {
+        // Checking validity of the given XSRF Token
+        checkXSRFToken(xsrfToken);
+        DeviceConfiguration wireConfig;
+        try {
+            KapuaId scopeId = KapuaEid.parseCompactId(device.getScopeId());
+            KapuaId deviceId = KapuaEid.parseCompactId(device.getId());
+
+            wireConfig = WIRE_MANAGEMENT_SERVICE.get(scopeId, deviceId, null);
+        } catch (Throwable t) {
+            throw KapuaExceptionHandler.buildExceptionFromError(t);
+        }
+
+        return convertDeviceConfigsToGwtConfigs(wireConfig);
+    }
+
     // Command
     @Override
     public GwtDeviceCommandOutput executeCommand(GwtXSRFToken xsrfToken, GwtDevice gwtDevice, GwtDeviceCommandInput gwtCommandInput)
@@ -719,36 +649,36 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
         if (strValue != null) {
             GwtConfigParameterType gwtType = gwtConfigParam.getType();
             switch (gwtType) {
-                case LONG:
-                    objValue = Long.parseLong(strValue);
-                    break;
-                case DOUBLE:
-                    objValue = Double.parseDouble(strValue);
-                    break;
-                case FLOAT:
-                    objValue = Float.parseFloat(strValue);
-                    break;
-                case INTEGER:
-                    objValue = Integer.parseInt(strValue);
-                    break;
-                case SHORT:
-                    objValue = Short.parseShort(strValue);
-                    break;
-                case BYTE:
-                    objValue = Byte.parseByte(strValue);
-                    break;
-                case BOOLEAN:
-                    objValue = Boolean.parseBoolean(strValue);
-                    break;
-                case PASSWORD:
-                    objValue = new Password(strValue);
-                    break;
-                case CHAR:
-                    objValue = strValue.charAt(0);
-                    break;
-                case STRING:
-                    objValue = strValue;
-                    break;
+            case LONG:
+                objValue = Long.parseLong(strValue);
+                break;
+            case DOUBLE:
+                objValue = Double.parseDouble(strValue);
+                break;
+            case FLOAT:
+                objValue = Float.parseFloat(strValue);
+                break;
+            case INTEGER:
+                objValue = Integer.parseInt(strValue);
+                break;
+            case SHORT:
+                objValue = Short.parseShort(strValue);
+                break;
+            case BYTE:
+                objValue = Byte.parseByte(strValue);
+                break;
+            case BOOLEAN:
+                objValue = Boolean.parseBoolean(strValue);
+                break;
+            case PASSWORD:
+                objValue = new Password(strValue);
+                break;
+            case CHAR:
+                objValue = strValue.charAt(0);
+                break;
+            case STRING:
+                objValue = strValue;
+                break;
             }
         }
         return objValue;
@@ -758,79 +688,76 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
         List<Object> values = new ArrayList<Object>();
         GwtConfigParameterType type = gwtConfigParam.getType();
         switch (type) {
-            case BOOLEAN:
-                for (String value : defaultValues) {
-                    values.add(Boolean.valueOf(value));
-                }
-                return values.toArray();
+        case BOOLEAN:
+            for (String value : defaultValues) {
+                values.add(Boolean.valueOf(value));
+            }
+            return values.toArray();
 
-            case BYTE:
-                for (String value : defaultValues) {
-                    values.add(Byte.valueOf(value));
-                }
-                return values.toArray();
+        case BYTE:
+            for (String value : defaultValues) {
+                values.add(Byte.valueOf(value));
+            }
+            return values.toArray();
 
-            case CHAR:
-                for (String value : defaultValues) {
-                    values.add(value.charAt(0));
-                }
-                return values.toArray();
+        case CHAR:
+            for (String value : defaultValues) {
+                values.add(value.charAt(0));
+            }
+            return values.toArray();
 
-            case DOUBLE:
-                for (String value : defaultValues) {
-                    values.add(Double.valueOf(value));
-                }
-                return values.toArray();
+        case DOUBLE:
+            for (String value : defaultValues) {
+                values.add(Double.valueOf(value));
+            }
+            return values.toArray();
 
-            case FLOAT:
-                for (String value : defaultValues) {
-                    values.add(Float.valueOf(value));
-                }
-                return values.toArray();
+        case FLOAT:
+            for (String value : defaultValues) {
+                values.add(Float.valueOf(value));
+            }
+            return values.toArray();
 
-            case INTEGER:
-                for (String value : defaultValues) {
-                    values.add(Integer.valueOf(value));
-                }
-                return values.toArray();
+        case INTEGER:
+            for (String value : defaultValues) {
+                values.add(Integer.valueOf(value));
+            }
+            return values.toArray();
 
-            case LONG:
-                for (String value : defaultValues) {
-                    values.add(Long.valueOf(value));
-                }
-                return values.toArray();
+        case LONG:
+            for (String value : defaultValues) {
+                values.add(Long.valueOf(value));
+            }
+            return values.toArray();
 
-            case SHORT:
-                for (String value : defaultValues) {
-                    values.add(Short.valueOf(value));
-                }
-                return values.toArray();
+        case SHORT:
+            for (String value : defaultValues) {
+                values.add(Short.valueOf(value));
+            }
+            return values.toArray();
 
-            case PASSWORD:
-                for (String value : defaultValues) {
-                    values.add(new Password(value));
-                }
-                return values.toArray();
+        case PASSWORD:
+            for (String value : defaultValues) {
+                values.add(new Password(value));
+            }
+            return values.toArray();
 
-            case STRING:
-            default:
-                return defaultValues;
+        case STRING:
+        default:
+            return defaultValues;
         }
     }
 
     /**
-     * Checks the source of the icon.
-     * The component config icon can be one of the well known icon (i.e. MqttDataTransport icon)
-     * as well as an icon loaded from external source with an HTTP link.
+     * Checks the source of the icon. The component config icon can be one of the well known icon (i.e. MqttDataTransport icon) as well as an icon loaded from external source with an HTTP link.
      * <p>
-     * We need to filter HTTP link to protect the console page and also to have content always served from
-     * EC console. Otherwise browsers can alert the user that content is served from domain different from
-     * *.everyware-cloud.com and over insicure connection.
+     * We need to filter HTTP link to protect the console page and also to have content always served from EC console. Otherwise browsers can alert the user that content is served from domain
+     * different from *.everyware-cloud.com and over insicure connection.
      * <p>
-     * To avoid this we will download the image locally on the server temporary directory and give back the page
-     * a token URL to get the file.
+     * To avoid this we will download the image locally on the server temporary directory and give back the page a token URL to get the file.
      *
-     * @param icon The icon from the OCD of the component configuration.
+     * @param icon
+     *         The icon from the OCD of the component configuration.
      */
     private void checkIconResource(KapuaTicon icon) {
         ConsoleSetting config = ConsoleSetting.getInstance();
@@ -970,6 +897,155 @@ public class GwtDeviceManagementServiceImpl extends KapuaRemoteServiceServlet im
             }
         }
         // If not, all is fine.
+    }
+
+    private List<GwtConfigComponent> convertDeviceConfigsToGwtConfigs(DeviceConfiguration deviceConfigurations) throws GwtKapuaException {
+        List<GwtConfigComponent> gwtConfigs = new ArrayList<GwtConfigComponent>();
+        try {
+            if (deviceConfigurations != null) {
+                // sort the list alphabetically by service name
+                List<DeviceComponentConfiguration> configs = deviceConfigurations.getComponentConfigurations();
+                Collections.sort(configs, new Comparator<DeviceComponentConfiguration>() {
+
+                    @Override
+                    public int compare(DeviceComponentConfiguration arg0, DeviceComponentConfiguration arg1) {
+                        String name0 = arg0.getId();
+                        String name1 = arg1.getId();
+
+                        if (name0.contains(".")) {
+                            name0 = name0.substring(name0.lastIndexOf('.'));
+                        }
+                        if (name1.contains(".")) {
+                            name1 = name1.substring(name1.lastIndexOf('.'));
+                        }
+
+                        return name0.compareTo(name1);
+                    }
+                });
+                // Prepare results
+                List<String> serviceIgnore = CONSOLE_SETTING.getList(String.class, ConsoleSettingKeys.DEVICE_CONFIGURATION_SERVICE_IGNORE);
+
+                for (DeviceComponentConfiguration config : deviceConfigurations.getComponentConfigurations()) {
+
+                    // ignore items we want to hide
+                    if (serviceIgnore != null && serviceIgnore.contains(config.getId())) {
+                        continue;
+                    }
+
+                    KapuaTocd ocd = config.getDefinition();
+                    if (ocd != null) {
+                        GwtConfigComponent gwtConfig = new GwtConfigComponent();
+                        gwtConfig.setId(config.getId());
+                        if (config.getProperties() != null && config.getProperties().get("service.factoryPid") != null) {
+                            String componentName = config.getId().substring(config.getId().lastIndexOf('.') + 1);
+                            gwtConfig.setName(componentName);
+                        } else if (config.getId().indexOf('.') == -1) {
+                            gwtConfig.setName(config.getId());
+                        } else {
+                            gwtConfig.setName(ocd.getName());
+                        }
+                        gwtConfig.setDescription(ocd.getDescription());
+                        if (ocd.getIcon() != null && !ocd.getIcon().isEmpty()) {
+                            KapuaTicon icon = ocd.getIcon().get(0);
+
+                            checkIconResource(icon);
+
+                            gwtConfig.setComponentIcon(icon.getResource());
+                        }
+
+                        List<GwtConfigParameter> gwtParams = new ArrayList<GwtConfigParameter>();
+                        gwtConfig.setParameters(gwtParams);
+                        for (KapuaTad ad : ocd.getAD()) {
+                            if (ad != null) {
+                                GwtConfigParameter gwtParam = new GwtConfigParameter();
+                                gwtParam.setId(ad.getId());
+                                gwtParam.setName(ad.getName());
+                                gwtParam.setDescription(ad.getDescription());
+                                gwtParam.setType(GwtConfigParameterType.fromString(ad.getType().value()));
+                                gwtParam.setRequired(ad.isRequired());
+                                gwtParam.setCardinality(ad.getCardinality());
+                                if (ad.getOption() != null && !ad.getOption().isEmpty()) {
+                                    Map<String, String> options = new HashMap<String, String>();
+                                    for (KapuaToption option : ad.getOption()) {
+                                        options.put(option.getLabel(), option.getValue());
+                                    }
+                                    gwtParam.setOptions(options);
+                                }
+                                gwtParam.setMin(ad.getMin());
+                                gwtParam.setMax(ad.getMax());
+                                Map<String, String> gwtEntries = new HashMap<String, String>();
+                                for (Entry<QName, String> entry : ad.getOtherAttributes().entrySet()) {
+                                    gwtEntries.put(entry.getKey().toString(), entry.getValue());
+                                }
+                                gwtParam.setOtherAttributes(gwtEntries);
+
+                                if (config.getProperties() != null) {
+
+                                    // handle the value based on the cardinality of the attribute
+                                    int cardinality = ad.getCardinality();
+                                    Object value = config.getProperties().get(ad.getId());
+                                    if (value != null) {
+
+                                        if (cardinality == 0 || cardinality == 1 || cardinality == -1) {
+                                            gwtParam.setValue(GwtConfigParameterType.PASSWORD.equals(gwtParam.getType()) ? PASSWORD_PLACEHOLDER : value.toString());
+                                        } else {
+                                            // this could be an array value
+                                            if (value instanceof Object[]) {
+                                                Object[] objValues = (Object[]) value;
+                                                List<String> strValues = new ArrayList<String>();
+                                                for (Object v : objValues) {
+                                                    if (v != null) {
+                                                        strValues.add(v.toString());
+                                                    }
+                                                }
+                                                gwtParam.setValues(strValues.toArray(new String[]{}));
+                                            }
+                                        }
+                                    }
+                                    gwtParams.add(gwtParam);
+                                }
+                            }
+                        }
+                        gwtConfigs.add(gwtConfig);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            throw KapuaExceptionHandler.buildExceptionFromError(t);
+        }
+        return gwtConfigs;
+    }
+
+    private DeviceComponentConfiguration convertGwtConfigsToDeviceConfigs(GwtConfigComponent gwtCompConfig) {
+        // Set name and properties
+        DeviceComponentConfiguration compConfig = DEVICE_CONFIGURATION_FACTORY.newComponentConfigurationInstance(gwtCompConfig.getUnescapedComponentId());
+        compConfig.setName(gwtCompConfig.getUnescapedComponentName());
+
+        Map<String, Object> compProps = new HashMap<String, Object>();
+        for (GwtConfigParameter gwtConfigParam : gwtCompConfig.getParameters()) {
+
+            Object objValue;
+            int cardinality = gwtConfigParam.getCardinality();
+            if (cardinality == 0 || cardinality == 1 || cardinality == -1) {
+
+                String strValue = gwtConfigParam.getValue();
+
+                if (GwtConfigParameterType.PASSWORD.equals(gwtConfigParam.getType()) && PASSWORD_PLACEHOLDER.equals(strValue)) {
+                    continue;
+                }
+
+                objValue = getObjectValue(gwtConfigParam, strValue);
+            } else {
+
+                String[] strValues = gwtConfigParam.getValues();
+                objValue = getObjectValue(gwtConfigParam, strValues);
+            }
+
+            compProps.put(gwtConfigParam.getId(), objValue);
+        }
+        compConfig.setProperties(compProps);
+
+        return compConfig;
     }
 
 }

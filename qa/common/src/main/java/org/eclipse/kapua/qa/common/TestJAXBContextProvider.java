@@ -12,9 +12,15 @@
  *******************************************************************************/
 package org.eclipse.kapua.qa.common;
 
+import java.util.HashMap;
+import java.util.Map;
+
+import javax.xml.bind.JAXBContext;
+
 import org.eclipse.kapua.KapuaException;
-import org.eclipse.kapua.commons.configuration.metatype.TscalarImpl;
+import org.eclipse.kapua.commons.rest.model.IsJobRunningMultipleResponse;
 import org.eclipse.kapua.commons.rest.model.IsJobRunningResponse;
+import org.eclipse.kapua.commons.rest.model.MultipleJobIdRequest;
 import org.eclipse.kapua.commons.rest.model.errors.ExceptionInfo;
 import org.eclipse.kapua.commons.rest.model.errors.JobAlreadyRunningExceptionInfo;
 import org.eclipse.kapua.commons.rest.model.errors.JobInvalidTargetExceptionInfo;
@@ -32,9 +38,6 @@ import org.eclipse.kapua.commons.service.event.store.api.EventStoreXmlRegistry;
 import org.eclipse.kapua.commons.util.xml.JAXBContextProvider;
 import org.eclipse.kapua.event.ServiceEvent;
 import org.eclipse.kapua.job.engine.JobStartOptions;
-import org.eclipse.kapua.job.engine.client.JobStartOptionsClient;
-import org.eclipse.kapua.job.engine.commons.model.JobStepPropertiesOverrides;
-import org.eclipse.kapua.job.engine.commons.model.JobTargetSublist;
 import org.eclipse.kapua.model.config.metatype.KapuaTad;
 import org.eclipse.kapua.model.config.metatype.KapuaTdesignate;
 import org.eclipse.kapua.model.config.metatype.KapuaTicon;
@@ -42,7 +45,6 @@ import org.eclipse.kapua.model.config.metatype.KapuaTmetadata;
 import org.eclipse.kapua.model.config.metatype.KapuaTobject;
 import org.eclipse.kapua.model.config.metatype.KapuaTocd;
 import org.eclipse.kapua.model.config.metatype.KapuaToption;
-import org.eclipse.kapua.model.config.metatype.MetatypeXmlRegistry;
 import org.eclipse.kapua.service.authentication.token.AccessToken;
 import org.eclipse.kapua.service.device.call.kura.model.bundle.KuraBundle;
 import org.eclipse.kapua.service.device.call.kura.model.bundle.KuraBundles;
@@ -57,6 +59,8 @@ import org.eclipse.kapua.service.device.call.kura.model.inventory.bundles.KuraIn
 import org.eclipse.kapua.service.device.call.kura.model.inventory.bundles.KuraInventoryBundles;
 import org.eclipse.kapua.service.device.call.kura.model.inventory.containers.KuraInventoryContainer;
 import org.eclipse.kapua.service.device.call.kura.model.inventory.containers.KuraInventoryContainers;
+import org.eclipse.kapua.service.device.call.kura.model.inventory.images.KuraInventoryImage;
+import org.eclipse.kapua.service.device.call.kura.model.inventory.images.KuraInventoryImages;
 import org.eclipse.kapua.service.device.call.kura.model.inventory.packages.KuraInventoryPackage;
 import org.eclipse.kapua.service.device.call.kura.model.inventory.packages.KuraInventoryPackages;
 import org.eclipse.kapua.service.device.call.kura.model.inventory.system.KuraInventorySystemPackage;
@@ -73,6 +77,8 @@ import org.eclipse.kapua.service.device.management.inventory.model.bundle.Device
 import org.eclipse.kapua.service.device.management.inventory.model.bundle.DeviceInventoryBundles;
 import org.eclipse.kapua.service.device.management.inventory.model.container.DeviceInventoryContainer;
 import org.eclipse.kapua.service.device.management.inventory.model.container.DeviceInventoryContainers;
+import org.eclipse.kapua.service.device.management.inventory.model.image.DeviceInventoryImage;
+import org.eclipse.kapua.service.device.management.inventory.model.image.DeviceInventoryImages;
 import org.eclipse.kapua.service.device.management.inventory.model.inventory.DeviceInventory;
 import org.eclipse.kapua.service.device.management.inventory.model.inventory.DeviceInventoryItem;
 import org.eclipse.kapua.service.device.management.inventory.model.inventory.DeviceInventoryXmlRegistry;
@@ -94,18 +100,12 @@ import org.eclipse.kapua.service.device.management.packages.model.DevicePackages
 import org.eclipse.kapua.service.device.management.packages.model.download.DevicePackageDownloadRequest;
 import org.eclipse.kapua.service.device.management.packages.model.uninstall.DevicePackageUninstallRequest;
 import org.eclipse.kapua.service.job.Job;
-import org.eclipse.kapua.service.job.JobListResult;
-import org.eclipse.kapua.service.job.JobXmlRegistry;
 import org.eclipse.kapua.service.user.User;
 import org.eclipse.kapua.service.user.UserListResult;
 import org.eclipse.persistence.jaxb.JAXBContextFactory;
 import org.eclipse.persistence.jaxb.MarshallerProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import javax.xml.bind.JAXBContext;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * JAXB context provided for proper (un)marshalling of interface annotated classes.
@@ -122,16 +122,14 @@ public class TestJAXBContextProvider implements JAXBContextProvider {
     @Override
     public JAXBContext getJAXBContext() throws KapuaException {
         if (context == null) {
-            Class<?>[] classes = new Class<?>[]{
+            Class<?>[] classes = new Class<?>[] {
                     KapuaTmetadata.class,
                     KapuaTocd.class,
                     KapuaTad.class,
                     KapuaTicon.class,
-                    TscalarImpl.class,
                     KapuaToption.class,
                     KapuaTdesignate.class,
                     KapuaTobject.class,
-                    MetatypeXmlRegistry.class,
                     ExceptionInfo.class,
 
                     // KapuaEvent
@@ -143,15 +141,12 @@ public class TestJAXBContextProvider implements JAXBContextProvider {
 
                     // Jobs
                     Job.class,
-                    JobListResult.class,
-                    JobXmlRegistry.class,
 
                     // Job Engine
-                    JobStartOptionsClient.class,
                     JobStartOptions.class,
-                    JobTargetSublist.class,
                     IsJobRunningResponse.class,
-                    JobStepPropertiesOverrides.class,
+                    IsJobRunningMultipleResponse.class,
+                    MultipleJobIdRequest.class,
 
                     // Job Engine Client
                     JobAlreadyRunningExceptionInfo.class,
@@ -181,6 +176,10 @@ public class TestJAXBContextProvider implements JAXBContextProvider {
                     DeviceInventoryContainer.class,
                     KuraInventoryContainers.class,
                     KuraInventoryContainer.class,
+                    DeviceInventoryImages.class,
+                    DeviceInventoryImage.class,
+                    KuraInventoryImage.class,
+                    KuraInventoryImages.class,
                     DeviceInventoryPackages.class,
                     DeviceInventoryPackage.class,
                     KuraInventoryPackages.class,

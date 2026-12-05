@@ -20,8 +20,8 @@ paths:
       operationId: devicePackageDownload
       parameters:
         - $ref: '../openapi.yaml#/components/parameters/scopeId'
-        - $ref: '../device/device.yaml#/components/parameters/deviceId'
-        - $ref: '../device/device.yaml#/components/parameters/timeout'
+        - $ref: '../openapi.yaml#/components/parameters/deviceId'
+        - $ref: '../openapi.yaml#/components/parameters/timeout'
       requestBody:
         content:
           application/json:
@@ -55,7 +55,7 @@ paths:
                     blockDelay: 0
                     blockTimeout: 5000
                     notifyBlockSize: 256
-                    installVerifyURI: https://download.eclipse.org/kura/releases/4.1.0/org.eclipse.kura.demo.heater_1.0.500.verifier.sh
+                    installVerifierURI: https://download.eclipse.org/kura/releases/4.1.0/org.eclipse.kura.demo.heater_1.0.500.verifier.sh
         required: true
       responses:
         200:
@@ -64,11 +64,6 @@ paths:
             application/json:
               schema:
                 $ref: '../deviceOperation/deviceOperation.yaml#/components/schemas/deviceOperation'
-        204:
-          description: |
-            The Package Install request has been successfully received. However, this does NOT mean that the package has been successfully installed, since the Package Install
-            is an asynchronous operation and may still be in progress. APIs are available at `device/{deviceId}/operations` and `device/{deviceId}/operations/{operationId}/notifications`
-            to track asynchronous operations.
         400:
           $ref: '../openapi.yaml#/components/responses/illegalArgument'
         401:

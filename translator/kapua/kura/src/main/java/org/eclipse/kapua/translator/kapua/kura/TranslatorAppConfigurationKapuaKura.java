@@ -20,18 +20,17 @@ import java.util.Map;
 
 import javax.inject.Inject;
 
-import org.eclipse.kapua.commons.configuration.metatype.Password;
-import org.eclipse.kapua.commons.configuration.metatype.TadImpl;
-import org.eclipse.kapua.commons.configuration.metatype.TiconImpl;
-import org.eclipse.kapua.commons.configuration.metatype.TocdImpl;
-import org.eclipse.kapua.commons.configuration.metatype.ToptionImpl;
 import org.eclipse.kapua.commons.util.xml.XmlUtil;
+import org.eclipse.kapua.model.config.metatype.KapuaTad;
 import org.eclipse.kapua.model.config.metatype.KapuaTicon;
 import org.eclipse.kapua.model.config.metatype.KapuaTocd;
+import org.eclipse.kapua.model.config.metatype.KapuaToption;
+import org.eclipse.kapua.model.config.metatype.Password;
 import org.eclipse.kapua.service.device.call.kura.model.configuration.ConfigurationMetrics;
 import org.eclipse.kapua.service.device.call.kura.model.configuration.KuraDeviceComponentConfiguration;
 import org.eclipse.kapua.service.device.call.kura.model.configuration.KuraDeviceConfiguration;
 import org.eclipse.kapua.service.device.call.kura.model.configuration.KuraPassword;
+import org.eclipse.kapua.service.device.call.kura.model.wire.WireMetrics;
 import org.eclipse.kapua.service.device.call.message.kura.app.request.KuraRequestChannel;
 import org.eclipse.kapua.service.device.call.message.kura.app.request.KuraRequestMessage;
 import org.eclipse.kapua.service.device.call.message.kura.app.request.KuraRequestPayload;
@@ -41,8 +40,10 @@ import org.eclipse.kapua.service.device.management.configuration.DeviceConfigura
 import org.eclipse.kapua.service.device.management.configuration.message.internal.ConfigurationRequestChannel;
 import org.eclipse.kapua.service.device.management.configuration.message.internal.ConfigurationRequestMessage;
 import org.eclipse.kapua.service.device.management.configuration.message.internal.ConfigurationRequestPayload;
+import org.eclipse.kapua.service.device.management.message.KapuaMethod;
 import org.eclipse.kapua.translator.exception.InvalidChannelException;
 import org.eclipse.kapua.translator.exception.InvalidPayloadException;
+import org.eclipse.kapua.translator.exception.TranslateException;
 
 /**
  * {@link org.eclipse.kapua.translator.Translator} implementation from {@link ConfigurationRequestMessage} to {@link KuraRequestMessage}
@@ -55,6 +56,18 @@ public class TranslatorAppConfigurationKapuaKura extends AbstractTranslatorKapua
     protected DeviceConfigurationFactory deviceConfigurationFactory;
     @Inject
     private XmlUtil xmlUtil;
+    // Translators are shared between threads (see TranslatorHubModule): per-translation state must be kept per thread
+    private final ThreadLocal<Boolean> isWire = new ThreadLocal<>();
+
+    @Override
+    public KuraRequestMessage translate(ConfigurationRequestMessage kapuaMessage) throws TranslateException {
+        try {
+            return super.translate(kapuaMessage);
+        } finally {
+            // Clean up ThreadLocal on every path, since the thread is returned to its pool after the translation
+            isWire.remove();
+        }
+    }
 
     @Override
     protected KuraRequestChannel translateChannel(ConfigurationRequestChannel kapuaChannel) throws InvalidChannelException {
@@ -64,10 +77,20 @@ public class TranslatorAppConfigurationKapuaKura extends AbstractTranslatorKapua
             // Build resources
             List<String> resources = new ArrayList<>();
             if (kapuaChannel.getConfigurationId() == null) {
-                resources.add("configurations");
-                String componentId = kapuaChannel.getComponentId();
-                if (componentId != null) {
-                    resources.add(componentId);
+                if (kapuaChannel.getAppName().getValue().equals("WIRE")) {
+                    kuraRequestChannel = TranslatorKapuaKuraUtils.buildBaseRequestChannel(WireMetrics.APP_ID, WireMetrics.APP_VERSION, kapuaChannel.getMethod());
+                    if (kapuaChannel.getMethod() == KapuaMethod.DEL) {
+                        resources.add("graph");
+                    } else {
+                        resources.add("graph/snapshot");
+                    }
+                    isWire.set(true);
+                } else {
+                    resources.add("configurations");
+                    String componentId = kapuaChannel.getComponentId();
+                    if (componentId != null) {
+                        resources.add(componentId);
+                    }
                 }
             } else if (kapuaChannel.getConfigurationId() != null) {
                 resources.add("snapshots");
@@ -97,7 +120,12 @@ public class TranslatorAppConfigurationKapuaKura extends AbstractTranslatorKapua
                 KuraDeviceConfiguration kuraDeviceConfiguration = translate(kapuaDeviceConfiguration);
                 byte[] body;
                 try {
-                    body = xmlUtil.marshal(kuraDeviceConfiguration).getBytes();
+                    if (Boolean.TRUE.equals(isWire.get())) {
+                        body = getJsonMapper().writeValueAsBytes(kuraDeviceConfiguration);
+                    } else {
+                        body = xmlUtil.marshal(kuraDeviceConfiguration).getBytes();
+                    }
+
                 } catch (Exception e) {
                     throw new InvalidPayloadException(e, kapuaPayload);
                 }
@@ -136,16 +164,16 @@ public class TranslatorAppConfigurationKapuaKura extends AbstractTranslatorKapua
     }
 
     protected KapuaTocd translate(KapuaTocd kapuaDefinition) {
-        TocdImpl definition = new TocdImpl();
+        KapuaTocd definition = new KapuaTocd();
 
         definition.setId(kapuaDefinition.getId());
         definition.setName(kapuaDefinition.getName());
         definition.setDescription(kapuaDefinition.getDescription());
 
         kapuaDefinition.getAD().forEach(kapuaAd -> {
-            TadImpl ad = new TadImpl();
+            KapuaTad ad = new KapuaTad();
             ad.setCardinality(kapuaAd.getCardinality());
-            ad.setDefault(ad.getDefault());
+            ad.setDefault(kapuaAd.getDefault());
             ad.setDescription(kapuaAd.getDescription());
             ad.setId(kapuaAd.getId());
             ad.setMax(kapuaAd.getMax());
@@ -155,7 +183,7 @@ public class TranslatorAppConfigurationKapuaKura extends AbstractTranslatorKapua
             ad.setRequired(kapuaAd.isRequired());
 
             kapuaAd.getOption().forEach(kuraToption -> {
-                ToptionImpl kapuaToption = new ToptionImpl();
+                KapuaToption kapuaToption = new KapuaToption();
                 kapuaToption.setLabel(kuraToption.getLabel());
                 kapuaToption.setValue(kuraToption.getValue());
                 ad.addOption(kapuaToption);
@@ -167,7 +195,7 @@ public class TranslatorAppConfigurationKapuaKura extends AbstractTranslatorKapua
         });
 
         kapuaDefinition.getIcon().forEach(kapuaIcon -> {
-            KapuaTicon icon = new TiconImpl();
+            KapuaTicon icon = new KapuaTicon();
             icon.setResource(kapuaIcon.getResource());
             icon.setSize(kapuaIcon.getSize());
 

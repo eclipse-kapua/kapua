@@ -23,10 +23,6 @@ public class MessageConstants {
     }
 
     public static final String PROPERTY_ORIGINAL_TOPIC = "originalTopic";
-    public static final String PROPERTY_ENQUEUED_TIMESTAMP = "enqueuedTimestamp";
-    public static final String PROPERTY_BROKER_ID = "brokerId";
-    public static final String PROPERTY_CLIENT_ID = "clientId";
-    public static final String PROPERTY_SCOPE_ID = "scopeId";
 
     public static final String HEADER_KAPUA_CONNECTION_ID = "KAPUA_CONNECTION_ID";
     public static final String HEADER_KAPUA_RECEIVED_TIMESTAMP = "KAPUA_RECEIVED_TIMESTAMP";
@@ -36,7 +32,6 @@ public class MessageConstants {
     public static final String HEADER_KAPUA_BROKER_CONTEXT = "KAPUA_BROKER_CONTEXT";
     public static final String HEADER_KAPUA_PROCESSING_EXCEPTION = "KAPUA_PROCESSING_EXCEPTION";
     public static final String HEADER_KAPUA_MESSAGE_TYPE = "KAPUA_MESSAGE_TYPE";
-    public static final String HEADER_KAPUA_ACCOUNT_NAME = "HEADER_KAPUA_ACCOUNT_NAME";
 
     public static final String HEADER_CAMEL_JMS_HEADER_TIMESTAMP = "JMSTimestamp";
     public static final String HEADER_CAMEL_JMS_HEADER_DESTINATION = "JMSDestination";

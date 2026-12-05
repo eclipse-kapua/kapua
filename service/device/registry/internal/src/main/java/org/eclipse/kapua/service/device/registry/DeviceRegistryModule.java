@@ -17,18 +17,10 @@ import java.util.Map;
 import javax.inject.Named;
 import javax.inject.Singleton;
 
-import org.eclipse.kapua.commons.configuration.AccountRelativeFinder;
-import org.eclipse.kapua.commons.configuration.CachingServiceConfigRepository;
-import org.eclipse.kapua.commons.configuration.ResourceLimitedServiceConfigurationManagerImpl;
-import org.eclipse.kapua.commons.configuration.RootUserTester;
-import org.eclipse.kapua.commons.configuration.ServiceConfigImplJpaRepository;
 import org.eclipse.kapua.commons.configuration.ServiceConfigurationManager;
-import org.eclipse.kapua.commons.configuration.ServiceConfigurationManagerCachingWrapper;
-import org.eclipse.kapua.commons.configuration.UsedEntitiesCounterImpl;
 import org.eclipse.kapua.commons.core.AbstractKapuaModule;
 import org.eclipse.kapua.commons.core.ServiceModule;
 import org.eclipse.kapua.commons.event.ServiceEventHouseKeeperFactoryImpl;
-import org.eclipse.kapua.commons.jpa.EntityCacheFactory;
 import org.eclipse.kapua.commons.jpa.EventStorer;
 import org.eclipse.kapua.commons.jpa.KapuaJpaRepositoryConfiguration;
 import org.eclipse.kapua.commons.jpa.KapuaJpaTxManagerFactory;
@@ -36,15 +28,14 @@ import org.eclipse.kapua.commons.model.domains.Domains;
 import org.eclipse.kapua.commons.service.event.store.api.EventStoreFactory;
 import org.eclipse.kapua.commons.service.event.store.api.EventStoreRecordRepository;
 import org.eclipse.kapua.commons.service.event.store.internal.EventStoreServiceImpl;
-import org.eclipse.kapua.commons.util.xml.XmlUtil;
 import org.eclipse.kapua.event.ServiceEventBus;
 import org.eclipse.kapua.event.ServiceEventBusException;
-import org.eclipse.kapua.model.config.metatype.KapuaMetatypeFactory;
 import org.eclipse.kapua.model.domain.Actions;
 import org.eclipse.kapua.model.domain.Domain;
 import org.eclipse.kapua.model.domain.DomainEntry;
 import org.eclipse.kapua.service.authorization.AuthorizationService;
 import org.eclipse.kapua.service.authorization.access.GroupQueryHelper;
+import org.eclipse.kapua.service.authorization.group.GroupFactory;
 import org.eclipse.kapua.service.authorization.group.GroupService;
 import org.eclipse.kapua.service.authorization.permission.PermissionFactory;
 import org.eclipse.kapua.service.device.authentication.api.DeviceConnectionCredentialAdapter;
@@ -56,7 +47,6 @@ import org.eclipse.kapua.service.device.registry.connection.DeviceConnectionServ
 import org.eclipse.kapua.service.device.registry.connection.internal.CachingDeviceConnectionRepository;
 import org.eclipse.kapua.service.device.registry.connection.internal.DeviceConnectionFactoryImpl;
 import org.eclipse.kapua.service.device.registry.connection.internal.DeviceConnectionImplJpaRepository;
-import org.eclipse.kapua.service.device.registry.connection.internal.DeviceConnectionServiceConfigurationManager;
 import org.eclipse.kapua.service.device.registry.connection.internal.DeviceConnectionServiceImpl;
 import org.eclipse.kapua.service.device.registry.connection.option.DeviceConnectionOptionFactory;
 import org.eclipse.kapua.service.device.registry.connection.option.DeviceConnectionOptionRepository;
@@ -78,6 +68,7 @@ import org.eclipse.kapua.service.device.registry.internal.DeviceRegistryCacheFac
 import org.eclipse.kapua.service.device.registry.internal.DeviceRegistryServiceImpl;
 import org.eclipse.kapua.service.device.registry.lifecycle.DeviceLifeCycleService;
 import org.eclipse.kapua.service.device.registry.lifecycle.internal.DeviceLifeCycleServiceImpl;
+import org.eclipse.kapua.service.tag.TagFactory;
 import org.eclipse.kapua.service.tag.TagService;
 import org.eclipse.kapua.storage.TxManager;
 import org.slf4j.Logger;
@@ -104,6 +95,7 @@ public class DeviceRegistryModule extends AbstractKapuaModule {
         bind(DeviceEventFactory.class).to(DeviceEventFactoryImpl.class).in(Singleton.class);
         bind(DeviceLifeCycleService.class).to(DeviceLifeCycleServiceImpl.class).in(Singleton.class);
         bind(KapuaDeviceRegistrySettings.class).in(Singleton.class);
+        //This needs to be auto-created by guice, otherwise the RaiseServiceEventInterceptor will not work (sic!)
         bind(DeviceConnectionService.class).to(DeviceConnectionServiceImpl.class).in(Singleton.class);
     }
 
@@ -138,7 +130,7 @@ public class DeviceRegistryModule extends AbstractKapuaModule {
             ServiceEventBus serviceEventBus,
             KapuaDeviceRegistrySettings kapuaDeviceRegistrySettings,
             KapuaJpaTxManagerFactory jpaTxManagerFactory,
-            @Named("eventsModuleName") String eventModuleName
+            @Named("deviceRegistryEvtSubscriptionGroupId") String subscriptionGroupId
     ) throws ServiceEventBusException {
         return new DeviceServiceModule(
                 deviceConnectionService,
@@ -156,7 +148,7 @@ public class DeviceRegistryModule extends AbstractKapuaModule {
                         serviceEventBus
                 ),
                 serviceEventBus,
-                eventModuleName);
+                subscriptionGroupId);
     }
 
     @Provides
@@ -165,45 +157,54 @@ public class DeviceRegistryModule extends AbstractKapuaModule {
             AuthorizationService authorizationService,
             PermissionFactory permissionFactory,
             GroupService groupService,
+            GroupFactory groupFactory,
             DeviceConnectionService deviceConnectionService,
             DeviceEventService deviceEventService,
             DeviceRepository deviceRepository,
             DeviceFactory deviceFactory,
-            TagService tagService) {
+            Map<Class<?>, ServiceConfigurationManager> serviceConfigurationManagersByServiceClass,
+            TagService tagService,
+            TagFactory tagFactory
+    ) {
         return new DeviceValidationImpl(deviceRegistrySettings.getInt(KapuaDeviceRegistrySettingKeys.DEVICE_LIFECYCLE_BIRTH_VAR_FIELDS_LENGTH_MAX),
                 deviceRegistrySettings.getInt(KapuaDeviceRegistrySettingKeys.DEVICE_LIFECYCLE_BIRTH_EXTENDED_PROPERTIES_LENGTH_MAX),
                 authorizationService,
                 permissionFactory,
                 groupService,
+                groupFactory,
                 deviceConnectionService,
                 deviceEventService,
-                deviceRepository,
                 deviceFactory,
-                tagService);
+                deviceRepository,
+                serviceConfigurationManagersByServiceClass.get(DeviceRegistryService.class),
+                tagService,
+                tagFactory);
     }
 
     @Provides
     @Singleton
     DeviceRegistryService deviceRegistryService(
-            @Named("DeviceRegistryServiceConfigurationManager") ServiceConfigurationManager serviceConfigurationManager,
+            @Named("DeviceRegistryTransactionManager") TxManager deviceRegistryTxManager,
+            Map<Class<?>, ServiceConfigurationManager> serviceConfigurationManagersByServiceClass,
             AuthorizationService authorizationService,
             PermissionFactory permissionFactory,
-            DeviceRepository deviceRepository,
             DeviceFactory deviceFactory,
+            DeviceValidation deviceValidation,
+            DeviceRepository deviceRepository,
             GroupQueryHelper groupQueryHelper,
-            EventStorer eventStorer,
-            KapuaJpaTxManagerFactory jpaTxManagerFactory,
-            DeviceValidation deviceValidation) {
+            EventStorer eventStorer
+    ) {
         return new DeviceRegistryServiceImpl(
-                serviceConfigurationManager,
+                deviceRegistryTxManager,
+                serviceConfigurationManagersByServiceClass.get(DeviceRegistryService.class),
                 authorizationService,
                 permissionFactory,
-                jpaTxManagerFactory.create("kapua-device"),
-                deviceRepository,
                 deviceFactory,
+                deviceValidation,
+                deviceRepository,
                 groupQueryHelper,
-                eventStorer,
-                deviceValidation);
+                eventStorer
+        );
     }
 
     @Provides
@@ -221,59 +222,6 @@ public class DeviceRegistryModule extends AbstractKapuaModule {
     @Singleton
     protected TxManager deviceRegistryTxManager(KapuaJpaTxManagerFactory jpaTxManagerFactory) {
         return jpaTxManagerFactory.create("kapua-device");
-    }
-
-    @Provides
-    @Singleton
-    @Named("DeviceRegistryServiceConfigurationManager")
-    protected ServiceConfigurationManager deviceRegistryServiceConfigurationManager(
-            DeviceFactory factory,
-            RootUserTester rootUserTester,
-            AccountRelativeFinder accountRelativeFinder,
-            DeviceRepository deviceRepository,
-            KapuaJpaRepositoryConfiguration jpaRepoConfig,
-            EntityCacheFactory entityCacheFactory,
-            XmlUtil xmlUtil
-    ) {
-        return new ServiceConfigurationManagerCachingWrapper(
-                new ResourceLimitedServiceConfigurationManagerImpl(
-                        DeviceRegistryService.class.getName(),
-                        new CachingServiceConfigRepository(
-                                new ServiceConfigImplJpaRepository(jpaRepoConfig),
-                                entityCacheFactory.createCache("AbstractKapuaConfigurableServiceCacheId")
-                        ),
-                        rootUserTester,
-                        accountRelativeFinder,
-                        new UsedEntitiesCounterImpl(
-                                factory,
-                                deviceRepository),
-                        xmlUtil
-                ));
-    }
-
-    @Provides
-    @Singleton
-    @Named("DeviceConnectionServiceConfigurationManager")
-    ServiceConfigurationManager deviceConnectionServiceConfigurationManager(
-            RootUserTester rootUserTester,
-            KapuaJpaRepositoryConfiguration jpaRepoConfig,
-            Map<String, DeviceConnectionCredentialAdapter> availableDeviceConnectionAdapters,
-            KapuaMetatypeFactory kapuaMetatypeFactory,
-            EntityCacheFactory entityCacheFactory,
-            KapuaDeviceRegistrySettings kapuaDeviceRegistrySettings,
-            XmlUtil xmlUtil) {
-        return new ServiceConfigurationManagerCachingWrapper(
-                new DeviceConnectionServiceConfigurationManager(
-                        new CachingServiceConfigRepository(
-                                new ServiceConfigImplJpaRepository(jpaRepoConfig),
-                                entityCacheFactory.createCache("AbstractKapuaConfigurableServiceCacheId")
-                        ),
-                        rootUserTester,
-                        availableDeviceConnectionAdapters,
-                        kapuaMetatypeFactory,
-                        kapuaDeviceRegistrySettings,
-                        xmlUtil)
-        );
     }
 
     @Provides

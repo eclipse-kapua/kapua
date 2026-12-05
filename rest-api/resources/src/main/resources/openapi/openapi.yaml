@@ -64,6 +64,9 @@ paths:
     $ref: './authentication/authentication-logout.yaml#/paths/~1authentication~1logout'
   /authentication/mfa:
     $ref: './authentication/authentication-mfa.yaml#/paths/~1authentication~1mfa'
+  ### Authorization ###
+  /{scopeId}/authorization/claims:
+    $ref: './authorization/authorization-scopeId.yaml#/paths/~1{scopeId}~1authorization~1claims'
   ### Access Info ###
   /{scopeId}/accessinfos:
     $ref: './accessInfo/accessInfo-scopeId.yaml#/paths/~1{scopeId}~1accessinfos'
@@ -103,6 +106,9 @@ paths:
     $ref: './accounts/accounts-accountId.yaml#/paths/~1{scopeId}~1accounts~1{accountId}'
   /accounts/{accountId}:
     $ref: './accounts/accounts-accountId.yaml#/paths/~1accounts~1{accountId}'
+  ### Accounts - unscoped ###
+  /accounts:
+    $ref: './allAccounts/allAccounts.yaml#/paths/~1accounts'
   ### Credential ###
   /{scopeId}/credentials:
     $ref: './credential/credential-scopeId.yaml#/paths/~1{scopeId}~1credentials'
@@ -181,6 +187,11 @@ paths:
   ### Device Configuration Store ###
   /{scopeId}/devices/{deviceId}/configurations/_settings:
     $ref: './deviceConfiguration/deviceConfiguration-scopeId-deviceId-_settings.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1configurations~1_settings'
+  ### Device Wires ###
+  /{scopeId}/devices/{deviceId}/wire/graph/snapshot:
+    $ref: './deviceWireGraph/deviceWires-scopeId-deviceId.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1wire~1graph~1snapshot'
+  /{scopeId}/devices/{deviceId}/wire/graph:
+    $ref: './deviceWireGraph/deviceWires-scopeId-deviceId.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1wire~1graph'
   ### Device Inventory ###
   /{scopeId}/devices/{deviceId}/inventory:
     $ref: './deviceInventory/deviceInventory-scopeId-deviceId.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1inventory'
@@ -192,6 +203,10 @@ paths:
     $ref: './deviceInventory/deviceInventory-scopeId-deviceId.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1inventory~1bundles~1_stop'
   /{scopeId}/devices/{deviceId}/inventory/containers:
     $ref: './deviceInventory/deviceInventory-scopeId-deviceId.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1inventory~1containers'
+  /{scopeId}/devices/{deviceId}/inventory/images:
+    $ref: './deviceInventory/deviceInventory-scopeId-deviceId.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1inventory~1images'
+  /{scopeId}/devices/{deviceId}/inventory/images/_delete:
+    $ref: './deviceInventory/deviceInventory-scopeId-deviceId.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1inventory~1images~1_delete'
   /{scopeId}/devices/{deviceId}/inventory/containers/_start:
     $ref: './deviceInventory/deviceInventory-scopeId-deviceId.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1inventory~1containers~1_start'
   /{scopeId}/devices/{deviceId}/inventory/containers/_stop:
@@ -274,6 +289,15 @@ paths:
     $ref: './deviceEvent/deviceEvent-scopeId-deviceId-_count.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1events~1_count'
   /{scopeId}/devices/{deviceId}/events/_query:
     $ref: './deviceEvent/deviceEvent-scopeId-deviceId-_query.yaml#/paths/~1{scopeId}~1devices~1{deviceId}~1events~1_query'
+  ### Device Group ###
+  /{scopeId}/deviceGroups:
+    $ref: './deviceGroup/deviceGroup-scopeId.yaml#/paths/~1{scopeId}~1deviceGroups'
+  /{scopeId}/deviceGroups/_count:
+    $ref: './deviceGroup/deviceGroup-scopeId-_count.yaml#/paths/~1{scopeId}~1deviceGroups~1_count'
+  /{scopeId}/deviceGroups/_query:
+    $ref: './deviceGroup/deviceGroup-scopeId-_query.yaml#/paths/~1{scopeId}~1deviceGroups~1_query'
+  /{scopeId}/deviceGroups/{deviceGroupId}:
+    $ref: './deviceGroup/deviceGroup-scopeId-deviceGroupId.yaml#/paths/~1{scopeId}~1deviceGroups~1{deviceGroupId}'
   ### Domain ###
   /{scopeId}/domains:
     $ref: './domain/domain-scopeId.yaml#/paths/~1{scopeId}~1domains'
@@ -436,6 +460,31 @@ paths:
     $ref: './user/user-scopeId-_count.yaml#/paths/~1{scopeId}~1users~1_count'
   /{scopeId}/users/_query:
     $ref: './user/user-scopeId-_query.yaml#/paths/~1{scopeId}~1users~1_query'
+  ### User Group ###
+  /{scopeId}/userGroups:
+    $ref: './userGroup/userGroup-scopeId.yaml#/paths/~1{scopeId}~1userGroups'
+  /{scopeId}/userGroups/_count:
+    $ref: './userGroup/userGroup-scopeId-_count.yaml#/paths/~1{scopeId}~1userGroups~1_count'
+  /{scopeId}/userGroups/_query:
+    $ref: './userGroup/userGroup-scopeId-_query.yaml#/paths/~1{scopeId}~1userGroups~1_query'
+  /{scopeId}/userGroups/{userGroupId}:
+    $ref: './userGroup/userGroup-scopeId-userGroupId.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}'
+  /{scopeId}/userGroups/{userGroupId}/permissions:
+    $ref: './userGroup/userGroup-scopeId-userGroupId-permissions.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}~1permissions'
+  /{scopeId}/userGroups/{userGroupId}/permissions/_count:
+    $ref: './userGroup/userGroup-scopeId-userGroupId-permissions-_count.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}~1permissions~1_count'
+  /{scopeId}/userGroups/{userGroupId}/permissions/_query:
+    $ref: './userGroup/userGroup-scopeId-userGroupId-permissions-_query.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}~1permissions~1_query'
+  /{scopeId}/userGroups/{userGroupId}/permissions/{groupPermissionId}:
+    $ref: './userGroup/userGroup-scopeId-userGroupId-permissions-groupPermissionId.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}~1permissions~1{groupPermissionId}'
+  /{scopeId}/userGroups/{userGroupId}/roles:
+    $ref: './userGroup/userGroup-scopeId-userGroupId-roles.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}~1roles'
+  /{scopeId}/userGroups/{userGroupId}/roles/_count:
+    $ref: './userGroup/userGroup-scopeId-userGroupId-roles-_count.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}~1roles~1_count'
+  /{scopeId}/userGroups/{userGroupId}/roles/_query:
+    $ref: './userGroup/userGroup-scopeId-userGroupId-roles-_query.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}~1roles~1_query'
+  /{scopeId}/userGroups/{userGroupId}/roles/{groupRoleId}:
+    $ref: './userGroup/userGroup-scopeId-userGroupId-roles-groupRoleId.yaml#/paths/~1{scopeId}~1userGroups~1{userGroupId}~1roles~1{groupRoleId}'
   ### Users Mfa ###
   /{scopeId}/users/{userId}/mfa:
     $ref: './usersMfa/users-scopeId-userId-mfa.yaml#/paths/~1{scopeId}~1users~1{userId}~1mfa'
@@ -475,6 +524,336 @@ paths:
 
 components:
   parameters:
+    accessInfoId:
+      description: The ID of the AccessInfo on which to perform the operation
+      name: accessInfoId
+      in: path
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    accessPermissionId:
+      name: accessPermissionId
+      in: path
+      description: The ID of the AccessPermission on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    accessRoleId:
+      name: accessRoleId
+      in: path
+      description: The ID of the AccessRole on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    userIdFilter:
+      name: userId
+      in: query
+      description: The ID of the User to use as a filter in the query
+      schema:
+        allOf:
+          - $ref: '#/components/schemas/kapuaId'
+    userId:
+      name: userId
+      in: path
+      description: The ID of the User on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    componentId:
+      name: componentId
+      in: path
+      description: The ID of the Component on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    triggerId:
+      name: triggerId
+      in: path
+      description: The ID of the Job Trigger on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    jobExecutionId:
+      name: executionId
+      in: path
+      description: The ID of the Job Execution on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    accountId:
+      name: accountId
+      in: path
+      description: The ID of the Account on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    channelInfoId:
+      name: channelInfoId
+      in: path
+      description: The ID of the ChannelInfo on which to perform the operation
+      schema:
+        type: string
+      required: true
+    clientInfoId:
+      name: clientInfoId
+      in: path
+      description: The ID of the ClientInfo on which to perform the operation
+      schema:
+        type: string
+      required: true
+    datastoreMessageId:
+      name: datastoreMessageId
+      in: path
+      description: The ID of the MetricInfo on which to perform the operation
+      schema:
+        type: string
+      required: true
+    metricInfoId:
+      name: metricInfoId
+      in: path
+      description: The ID of the MetricInfo on which to perform the operation
+      schema:
+        type: string
+      required: true
+    bundleId:
+      name: bundleId
+      in: path
+      description: The ID of the Bundle on which to perform the operation
+      schema:
+        type: string
+      required: true
+    deviceEventId:
+      name: deviceEventId
+      in: path
+      description: The ID of the Device Event on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    deviceGroupId:
+      name: deviceGroupId
+      in: path
+      description: The ID of the Device Group on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    notificationId:
+      name: notificationId
+      in: path
+      description: The ID of the Registry Notification on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    snapshotId:
+      name: snapshotId
+      description: The ID of the Snapshot on which to perform the operation
+      in: path
+      required: true
+      schema:
+        type: string
+    domainId:
+      name: domainId
+      in: path
+      description: The ID of the Domain on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    endpointInfoId:
+      name: endpointInfoId
+      in: path
+      description: The ID of the EndpointInfo on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    endpointType:
+      name: endpointType
+      in: query
+      description: The type of the Endpoints to query for
+      schema:
+        type: string
+        enum:
+          - resource
+          - cors
+        default: resource
+      required: false
+    stepId:
+      name: stepId
+      in: path
+      description: The ID of the Job Step on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    jobStepDefinitionId:
+      name: jobStepDefinitionId
+      in: path
+      description: The ID of the Job Step Definition on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    targetId:
+      name: targetId
+      in: path
+      description: The entity ID of the on which perform the operations
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    jobTargetStatus:
+      name: status
+      in: query
+      description: the status of the job target
+      schema:
+        type: string
+        enum:
+          - PROCESS_OK
+          - PROCESS_FAILED
+          - PROCESS_AWAITING
+          - AWAITING_COMPLETION
+          - NOTIFIED_COMPLETION
+      required: false
+    roleId:
+      name: roleId
+      in: path
+      description: The ID of the Role on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    rolePermissionId:
+      name: rolePermissionId
+      in: path
+      description: The ID of the RolePermission on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    tagId:
+      name: tagId
+      in: path
+      description: The ID of the Tag on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    triggerDefinitionId:
+      name: triggerDefinitionId
+      in: path
+      description: The ID of the Trigger Definition on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    userGroupId:
+      name: userGroupId
+      in: path
+      description: The ID of the User Group on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    credentialId:
+      name: credentialId
+      in: path
+      description: The ID of the Credential on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    deviceId:
+      name: deviceId
+      in: path
+      description: The ID of the Device on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    timeout:
+      name: timeout
+      in: query
+      description: The timeout for the request in milliseconds
+      schema:
+        type: integer
+        default: 30000
+    fetchAttributes:
+      name: fetchAttributes
+      in: query
+      schema:
+        type: array
+        items:
+          $ref: './device/device.yaml#/components/schemas/fetchAttribute'
+    clientId:
+      name: clientId
+      in: query
+      description: The client id to filter results
+      schema:
+        type: string
+    connectionId:
+      name: connectionId
+      in: path
+      description: The ID of the Connection on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    connectionStatus:
+      name: status
+      in: query
+      description: The connection status to filter results
+      schema:
+        type: string
+        enum:
+          - 'CONNECTED'
+          - 'DISCONNECTED'
+          - 'MISSING'
+          - 'NULL'
+    clientIp:
+      name: clientIp
+      in: query
+      description: The client ip to filter results
+      schema:
+        type: string
+    protocol:
+      name: protocol
+      in: query
+      description: The connection protocol to filter results
+      schema:
+        type: string
+    operationId:
+      name: operationId
+      in: path
+      description: The ID of the Registry Operation on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    status:
+      name: status
+      in: query
+      description: The status of the Registry Operation on which to perform the operation
+      schema:
+        type: string
+        enum:
+          - RUNNING
+          - COMPLETED
+          - FAILED
+          - STALE
+    groupId:
+      name: groupId
+      in: path
+      description: The ID of the Group on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    groupPermissionId:
+      name: groupPermissionId
+      in: path
+      description: The ID of the Group Permission on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    groupRoleId:
+      name: groupRoleId
+      in: path
+      description: The ID of the Group Role on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
+    jobId:
+      name: jobId
+      in: path
+      description: The ID of the Job on which to perform the operation
+      schema:
+        $ref: '#/components/schemas/kapuaId'
+      required: true
     scopeId:
       name: scopeId
       in: path
@@ -718,50 +1097,6 @@ components:
         message: "An illegal value was provided for the argument user.email: null"
         kapuaErrorCode: "ILLEGAL_NULL_ARGUMENT"
         argumentName: "user.email"
-    ServiceConfigurationLimitExceededExceptionInfo:
-      description: The update of the configuration for the service exceeds available resources of the current scope
-      allOf:
-        - $ref: '#/components/schemas/exceptionInfo'
-        - properties:
-            scopeId:
-              description: The scope for which limit has been exceeded
-              $ref: '#/components/schemas/kapuaId'
-            servicePid:
-              type: string
-              description: The Pid of the service
-            limitExceededBy:
-              type: string
-              description: The amount of excess
-      example:
-        type: "ServiceConfigurationLimitExceededExceptionInfo"
-        httpErrorCode: 400
-        message: "The maximum of resources for the org.eclipse.kapua.service.account.AccountService service for the account 2 has been exceeded. The resource limit is exceeded by 3."
-        kapuaErrorCode: "LIMIT_EXCEEDED"
-        scopeId: 2
-        servicePid: "org.eclipse.kapua.service.account.AccountService"
-        limitExceededBy: 3
-    ServiceConfigurationParentLimitExceededExceptionInfo:
-      description: The update of the configuration for the service exceeds available resources of the parent scope
-      allOf:
-        - $ref: '#/components/schemas/exceptionInfo'
-        - properties:
-            parentScopeId:
-              description: The parent scope for which limit has been exceeded
-              $ref: '#/components/schemas/kapuaId'
-            servicePid:
-              type: string
-              description: The Pid of the service
-            limitExceededBy:
-              type: string
-              description: The amount of excess
-      example:
-        type: "ServiceConfigurationLimitExceededExceptionInfo"
-        httpErrorCode: 400
-        message: "The maximum of resources for the org.eclipse.kapua.service.account.AccountService service for the parent account 2 has been exceeded."
-        kapuaErrorCode: "PARENT_LIMIT_EXCEEDED"
-        scopeId: 2
-        servicePid: "org.eclipse.kapua.service.account.AccountService"
-        limitExceededBy: 3
     entityUniquenessExceptionInfo:
       description: The object to represent the fact that an Entity with the same unique fields is already present in the system
       allOf:
@@ -911,6 +1246,20 @@ components:
       $ref: './authentication/authentication.yaml#/components/schemas/accessToken'
     loginInfo:
       $ref: './authentication/authentication.yaml#/components/schemas/loginInfo'
+    usernamePasswordCredentials:
+      $ref: './authentication/authentication.yaml#/components/schemas/usernamePasswordCredentials'
+    jwtCredentials:
+      $ref: './authentication/authentication.yaml#/components/schemas/jwtCredentials'
+    username:
+      $ref: './authentication/authentication.yaml#/components/schemas/username'
+    password:
+      $ref: './authentication/authentication.yaml#/components/schemas/password'
+    authenticationCode:
+      $ref: './authentication/authentication.yaml#/components/schemas/authenticationCode'
+    trustKey:
+      $ref: './authentication/authentication.yaml#/components/schemas/trustKey'
+    jwt:
+      $ref: './authentication/authentication.yaml#/components/schemas/jwt'
     ### Credential Entities ###
     credential:
       $ref: './credential/credential.yaml#/components/schemas/credential'
@@ -945,6 +1294,10 @@ components:
     metricInfoListResult:
       $ref: './dataMetric/dataMetric.yaml#/components/schemas/metricInfoListResult'
     ### Device Entities ###
+    deviceExtendedProperty:
+      $ref: './device/device.yaml#/components/schemas/deviceExtendedProperty'
+    deviceStatus:
+      $ref: './device/device.yaml#/components/schemas/deviceStatus'
     fetchAttribute:
       $ref: './device/device.yaml#/components/schemas/fetchAttribute'
     device:
@@ -953,6 +1306,13 @@ components:
       $ref: './device/device.yaml#/components/schemas/deviceCreator'
     deviceListResult:
       $ref: './device/device.yaml#/components/schemas/deviceListResult'
+    ### Device Group Entities ###
+    deviceGroup:
+      $ref: './deviceGroup/deviceGroup.yaml#/components/schemas/deviceGroup'
+    deviceGroupCreator:
+      $ref: './deviceGroup/deviceGroup.yaml#/components/schemas/deviceGroupCreator'
+    deviceGroupListResult:
+      $ref: './deviceGroup/deviceGroup.yaml#/components/schemas/deviceGroupListResult'
     ### Device Asset Entities ###
     assetDescription:
       $ref: './deviceAsset/deviceAsset.yaml#/components/schemas/assetDescription'
@@ -1008,11 +1368,17 @@ components:
       $ref: './deviceConfiguration/deviceConfiguration.yaml#/components/schemas/option'
     attributeDefinition:
       $ref: './deviceConfiguration/deviceConfiguration.yaml#/components/schemas/attributeDefinition'
+    deviceConfigurationStoreSettings:
+      $ref: './deviceConfiguration/deviceConfiguration.yaml#/components/schemas/deviceConfigurationStoreSettings'
     ### Device Connection Entities ###
     connection:
       $ref: './deviceConnection/deviceConnection.yaml#/components/schemas/connection'
     connectionListResult:
       $ref: './deviceConnection/deviceConnection.yaml#/components/schemas/connectionListResult'
+    connectionOptions:
+      $ref: './deviceConnection/deviceConnection.yaml#/components/schemas/connectionOptions'
+    userCouplingMode:
+      $ref: './deviceConnection/deviceConnection.yaml#/components/schemas/userCouplingMode'
     ### Device Event Entities ###
     deviceEvent:
       $ref: './deviceEvent/deviceEvent.yaml#/components/schemas/deviceEvent'
@@ -1033,6 +1399,10 @@ components:
       $ref: './deviceInventory/deviceInventory.yaml#/components/schemas/deviceInventoryContainer'
     deviceInventoryContainers:
       $ref: './deviceInventory/deviceInventory.yaml#/components/schemas/deviceInventoryContainers'
+    deviceInventoryImage:
+      $ref: './deviceInventory/deviceInventory.yaml#/components/schemas/deviceInventoryImage'
+    deviceInventoryImages:
+      $ref: './deviceInventory/deviceInventory.yaml#/components/schemas/deviceInventoryImages'
     deviceInventoryPackage:
       $ref: './deviceInventory/deviceInventory.yaml#/components/schemas/deviceInventorySystemPackage'
     deviceInventoryPackages:
@@ -1116,6 +1486,18 @@ components:
       $ref: './group/group.yaml#/components/schemas/groupCreator'
     groupListResult:
       $ref: './group/group.yaml#/components/schemas/groupListResult'
+    groupPermission:
+      $ref: './group/group.yaml#/components/schemas/groupPermission'
+    groupPermissionCreator:
+      $ref: './group/group.yaml#/components/schemas/groupPermissionCreator'
+    groupPermissionListResult:
+      $ref: './group/group.yaml#/components/schemas/groupPermissionListResult'
+    groupRole:
+      $ref: './group/group.yaml#/components/schemas/groupRole'
+    groupRoleCreator:
+      $ref: './group/group.yaml#/components/schemas/groupCreator'
+    groupRoleListResult:
+      $ref: './group/group.yaml#/components/schemas/groupRoleListResult'
     ### Job Entities ###
     job:
       $ref: './job/job.yaml#/components/schemas/job'
@@ -1129,6 +1511,8 @@ components:
     jobStartOptions:
       $ref: './jobEngine/jobEngine.yaml#/components/schemas/jobStartOptions'
     ### Job Execution Entities ###
+    jobExecutionStatus:
+      $ref: './jobExecution/jobExecution.yaml#/components/schemas/jobExecutionStatus'
     jobExecution:
       $ref: './jobExecution/jobExecution.yaml#/components/schemas/jobExecution'
     jobExecutionListResult:
@@ -1170,6 +1554,8 @@ components:
       $ref: './jobTriggerFired/jobTriggerFired.yaml#/components/schemas/firedTrigger'
     firedTriggerListResult:
       $ref: './jobTriggerFired/jobTriggerFired.yaml#/components/schemas/firedTriggerListResult'
+    firedTriggerStatus:
+      $ref: './jobTriggerFired/jobTriggerFired.yaml#/components/schemas/firedTriggerStatus'
     ### Role Entities ###
     role:
       $ref: './role/role.yaml#/components/schemas/role'
@@ -1200,6 +1586,12 @@ components:
       $ref: './serviceConfiguration/serviceConfiguration.yaml#/components/schemas/option'
     serviceAttributeDefinition:
       $ref: './serviceConfiguration/serviceConfiguration.yaml#/components/schemas/attributeDefinition'
+    serviceConfigurationLimitExceededExceptionInfo:
+      $ref: './serviceConfiguration/serviceConfiguration.yaml#/components/schemas/serviceConfigurationLimitExceededExceptionInfo'
+    serviceConfigurationParentLimitExceededExceptionInfo:
+      $ref: './serviceConfiguration/serviceConfiguration.yaml#/components/schemas/serviceConfigurationParentLimitExceededExceptionInfo'
+    serviceConfigurationUpdateForbiddenExceptionInfo:
+      $ref: './serviceConfiguration/serviceConfiguration.yaml#/components/schemas/serviceConfigurationUpdateForbiddenExceptionInfo'
     ### System Info Entities ###
     systemInfo:
       $ref: './systemInfo/systemInfo.yaml#/components/schemas/systemInfo'
@@ -1224,6 +1616,13 @@ components:
       $ref: './user/user.yaml#/components/schemas/userCreator'
     userListResult:
       $ref: './user/user.yaml#/components/schemas/userListResult'
+    ### User Group Entities ###
+    userGroup:
+      $ref: './userGroup/userGroup.yaml#/components/schemas/userGroup'
+    userGroupCreator:
+      $ref: './userGroup/userGroup.yaml#/components/schemas/userGroupCreator'
+    userGroupListResult:
+      $ref: './userGroup/userGroup.yaml#/components/schemas/userGroupListResult'
     ### User MFA Entities ###
     mfaOption:
       $ref: './userMfa/userMfa.yaml#/components/schemas/mfaOption'

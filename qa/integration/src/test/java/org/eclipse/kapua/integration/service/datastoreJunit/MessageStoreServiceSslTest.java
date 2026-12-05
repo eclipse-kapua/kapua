@@ -37,8 +37,8 @@ import org.eclipse.kapua.service.device.registry.Device;
 import org.eclipse.kapua.service.device.registry.DeviceCreator;
 import org.eclipse.kapua.service.device.registry.DeviceFactory;
 import org.eclipse.kapua.service.device.registry.DeviceRegistryService;
-import org.eclipse.kapua.service.elasticsearch.client.ElasticsearchClientProvider;
-import org.eclipse.kapua.service.elasticsearch.client.exception.ClientException;
+import org.eclipse.kapua.service.storeengine.client.StoreEngineClientProvider;
+import org.eclipse.kapua.service.storeengine.client.exception.ClientException;
 import org.eclipse.kapua.service.storable.model.id.StorableId;
 import org.eclipse.kapua.service.storable.model.query.SortField;
 import org.eclipse.kapua.service.storable.model.query.StorableFetchStyle;
@@ -49,8 +49,6 @@ import org.junit.Assert;
 import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.text.ParseException;
 import java.time.Instant;
@@ -65,7 +63,6 @@ import java.util.Objects;
 @Category(JUnitTests.class)
 public class MessageStoreServiceSslTest extends AbstractMessageStoreServiceTest {
 
-    private static final Logger logger = LoggerFactory.getLogger(MessageStoreServiceSslTest.class);
 
     private final KapuaLocator locator = KapuaLocator.getInstance();
 
@@ -77,7 +74,7 @@ public class MessageStoreServiceSslTest extends AbstractMessageStoreServiceTest 
     private final MessageStoreFacade messageStoreFacade = locator.getComponent(MessageStoreFacade.class);
     private final MessageStoreFactory messageStoreFactory = locator.getFactory(MessageStoreFactory.class);
     private final KapuaDataMessageFactory dataMessageFactory = locator.getFactory(KapuaDataMessageFactory.class);
-    private final ElasticsearchClientProvider elasticsearchClientProvider = locator.getComponent(ElasticsearchClientProvider.class);
+    private final StoreEngineClientProvider storeEngineClientProvider = locator.getComponent(StoreEngineClientProvider.class);
 
     /**
      * This method deletes all indices of the current ES instance
@@ -102,13 +99,13 @@ public class MessageStoreServiceSslTest extends AbstractMessageStoreServiceTest 
         // datastore.elasticsearch.ssl.truststore.path=
         // datastore.elasticsearch.ssl.truststore.password=
         try {
-            elasticsearchClientProvider.getElasticsearchClient();
+            storeEngineClientProvider.getStoreEngineClient();
             storeMessage("ssl_test/no_ssl");
             Assert.fail("ClientException should be thrown!");
         } catch (ClientException e) {
             // good
         } finally {
-            elasticsearchClientProvider.close();
+            storeEngineClientProvider.close();
         }
     }
 
@@ -122,12 +119,12 @@ public class MessageStoreServiceSslTest extends AbstractMessageStoreServiceTest 
         // datastore.elasticsearch.ssl.truststore.path=
         // datastore.elasticsearch.ssl.truststore.password=
         try {
-            elasticsearchClientProvider.getElasticsearchClient();
+            storeEngineClientProvider.getStoreEngineClient();
             storeMessage("ssl_test/ssl");
         } catch (ClientException e) {
             Assert.fail("No ClientException should be thrown!");
         } finally {
-            elasticsearchClientProvider.close();
+            storeEngineClientProvider.close();
         }
     }
 
@@ -141,12 +138,12 @@ public class MessageStoreServiceSslTest extends AbstractMessageStoreServiceTest 
         // datastore.elasticsearch.ssl.truststore.path=
         // datastore.elasticsearch.ssl.truststore.password=
         try {
-            elasticsearchClientProvider.getElasticsearchClient();
+            storeEngineClientProvider.getStoreEngineClient();
             storeMessage("ssl_test/ssl_trust_server_no_trust_store_set");
         } catch (ClientException e) {
             Assert.fail("No ClientException should be thrown!");
         } finally {
-            elasticsearchClientProvider.close();
+            storeEngineClientProvider.close();
         }
     }
 
@@ -160,12 +157,12 @@ public class MessageStoreServiceSslTest extends AbstractMessageStoreServiceTest 
         // datastore.elasticsearch.ssl.truststore.path=some valid truststore path
         // datastore.elasticsearch.ssl.truststore.password=trust store password
         try {
-            elasticsearchClientProvider.getElasticsearchClient();
+            storeEngineClientProvider.getStoreEngineClient();
             storeMessage("ssl_test/ssl_trust_server_default_trust_store_set");
         } catch (ClientException e) {
             Assert.fail("No ClientException should be thrown!");
         } finally {
-            elasticsearchClientProvider.close();
+            storeEngineClientProvider.close();
         }
     }
 
@@ -179,12 +176,12 @@ public class MessageStoreServiceSslTest extends AbstractMessageStoreServiceTest 
         // datastore.elasticsearch.ssl.truststore.path=self signed trust store
         // datastore.elasticsearch.ssl.truststore.password=password
         try {
-            elasticsearchClientProvider.getElasticsearchClient();
+            storeEngineClientProvider.getStoreEngineClient();
             storeMessage("ssl_test/ssl_trust_server_self_signed_tust");
         } catch (ClientException e) {
             Assert.fail("No ClientException should be thrown!");
         } finally {
-            elasticsearchClientProvider.close();
+            storeEngineClientProvider.close();
         }
     }
 

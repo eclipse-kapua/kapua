@@ -48,6 +48,10 @@
     "descriptor": "org.eclipse.kapua.app.console.module.device.client.device.DeviceViewDescriptor",
     "view": "org.eclipse.kapua.app.console.module.device.client.device.DeviceView",
     "tabs": [
+      "org.eclipse.kapua.app.console.module.device.client.device.group.tabs.DeviceTabGroupsDescriptor",
+      "org.eclipse.kapua.app.console.module.device.client.device.tag.DeviceTabTagsDescriptor",
+      "org.eclipse.kapua.app.console.module.device.client.device.profile.DeviceTabProfileDescriptor",
+
       "org.eclipse.kapua.app.console.module.device.client.device.assets.DeviceTabAssetsDescriptor",
       "org.eclipse.kapua.app.console.module.device.client.device.bundles.DeviceTabBundlesDescriptor",
       "org.eclipse.kapua.app.console.module.device.client.device.command.DeviceTabCommandDescriptor",
@@ -55,9 +59,16 @@
       "org.eclipse.kapua.app.console.module.device.client.device.events.DeviceTabEventsDescriptor",
       "org.eclipse.kapua.app.console.module.device.client.device.inventory.DeviceTabInventoryDescriptor",
       "org.eclipse.kapua.app.console.module.device.client.device.keystore.DeviceTabKeystoreDescriptor",
-      "org.eclipse.kapua.app.console.module.device.client.device.packages.DeviceTabPackagesDescriptor",
-      "org.eclipse.kapua.app.console.module.device.client.device.profile.DeviceTabProfileDescriptor",
-      "org.eclipse.kapua.app.console.module.device.client.device.tag.DeviceTabTagsDescriptor"
+      "org.eclipse.kapua.app.console.module.device.client.device.packages.DeviceTabPackagesDescriptor"
+    ]
+  },
+  {
+    "descriptor": "org.eclipse.kapua.app.console.module.device.client.device.group.DeviceGroupViewDescriptor",
+    "view": "org.eclipse.kapua.app.console.module.device.client.device.group.DeviceGroupView",
+    "tabs": [
+      "org.eclipse.kapua.app.console.module.device.client.device.group.DeviceGroupTabDescriptionDescriptor",
+      "org.eclipse.kapua.app.console.module.device.client.device.group.DeviceGroupTabTagsDescriptor",
+      "org.eclipse.kapua.app.console.module.device.client.device.group.DevicesGroupTabItemDescriptor"
     ]
   },
   {
@@ -65,7 +76,7 @@
     "view": "org.eclipse.kapua.app.console.module.authorization.client.group.GroupView",
     "tabs": [
       "org.eclipse.kapua.app.console.module.authorization.client.group.GroupTabDescriptionDescriptor",
-      "org.eclipse.kapua.app.console.module.device.client.device.group.DevicesGroupTabItemDescriptor"
+      "org.eclipse.kapua.app.console.module.authorization.client.tabs.groups.GroupTabTagsDescriptor"
     ]
   },
   {
@@ -103,8 +114,20 @@
       "org.eclipse.kapua.app.console.module.user.client.tabs.description.UserTabDescriptionDescriptor",
       "org.eclipse.kapua.app.console.module.user.client.tabs.credentials.UserTabItemCredentialsDescriptor",
       "org.eclipse.kapua.app.console.module.user.client.tabs.credentials.UserTabItemMfaDescriptor",
+      "org.eclipse.kapua.app.console.module.user.client.tabs.groups.UserTabItemGroupsDescriptor",
       "org.eclipse.kapua.app.console.module.user.client.tabs.permission.UserTabItemPermissionDescriptor",
-      "org.eclipse.kapua.app.console.module.user.client.tabs.roles.UserTabItemAccessRoleDescriptor"
+      "org.eclipse.kapua.app.console.module.user.client.tabs.roles.UserTabItemAccessRoleDescriptor",
+      "org.eclipse.kapua.app.console.module.user.client.tabs.tags.UserTabTagsDescriptor"
+    ]
+  },
+  {
+    "descriptor": "org.eclipse.kapua.app.console.module.user.client.group.UserGroupViewDescriptor",
+    "view": "org.eclipse.kapua.app.console.module.user.client.group.UserGroupView",
+    "tabs": [
+      "org.eclipse.kapua.app.console.module.user.client.group.UserGroupTabDescriptionDescriptor",
+      "org.eclipse.kapua.app.console.module.user.client.group.tab.tags.UserGroupTabTagsDescriptor",
+      "org.eclipse.kapua.app.console.module.user.client.group.tab.permission.UserGroupTabDescriptionDescriptor",
+      "org.eclipse.kapua.app.console.module.user.client.group.tab.roles.UserGroupTabItemRoleDescriptor"
     ]
   }
 ]
