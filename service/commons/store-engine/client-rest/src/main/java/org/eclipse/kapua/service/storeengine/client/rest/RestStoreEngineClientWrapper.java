@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2017, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -20,6 +20,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.http.ParseException;
+import org.apache.http.impl.nio.reactor.DefaultConnectingIOReactor;
+import org.apache.http.nio.reactor.IOReactorStatus;
 import org.apache.http.util.EntityUtils;
 import org.eclipse.kapua.commons.util.RandomUtils;
 import org.eclipse.kapua.service.storeengine.client.StoreEngineClientWrapper;
@@ -51,13 +53,12 @@ import org.eclipse.kapua.service.storeengine.client.rest.lowlevel.LowLevelSearch
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.inject.Inject;
 import javax.validation.constraints.NotNull;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
-import java.util.concurrent.Callable;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -71,6 +72,9 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
 
     private static final Logger LOG = LoggerFactory.getLogger(RestStoreEngineClientWrapper.class);
 
+    private BlockingQueue<String> clientWrapperReloadEventQueue;
+    private String wrapperId;
+    private DefaultConnectingIOReactor reactor;
     private StoreEngineClient wrappedClient;
     private StoreEngineClientConfiguration clientConfiguration;
     private ModelContext modelContext;
@@ -85,13 +89,22 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     private static final String COUNT_CONVERTED_QUERY = "Count - converted query: '{}'";
     private final MetricsEsClient metricsEsClient;
 
-    /**
-     * Constructor.
-     *
-     * @since 1.0.0
-     */
-    @Inject
-    public RestStoreEngineClientWrapper(MetricsEsClient metricsEsClient) {
+    public RestStoreEngineClientWrapper(
+            String wrapperId,
+            BlockingQueue<String> clientWrapperReloadEventQueue,
+            StoreEngineClient wrappedClient,
+            DefaultConnectingIOReactor reactor,
+            ModelContext modelContext,
+            QueryConverter modelConverter,
+            StoreEngineClientConfiguration clientConfiguration,
+            MetricsEsClient metricsEsClient) {
+        this.clientWrapperReloadEventQueue = clientWrapperReloadEventQueue;
+        this.wrapperId = wrapperId;
+        this.wrappedClient = wrappedClient;
+        this.reactor = reactor;
+        this.modelContext = modelContext;
+        this.modelConverter = modelConverter;
+        this.clientConfiguration = clientConfiguration;
         this.metricsEsClient = metricsEsClient;
         objectMapper = new ObjectMapper();
         objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
@@ -121,6 +134,15 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         }
     }
 
+    public String getId() {
+        return wrapperId;
+    }
+
+    private boolean isDead() {
+        IOReactorStatus s = reactor.getStatus();
+        return s == IOReactorStatus.SHUTTING_DOWN || s == IOReactorStatus.SHUT_DOWN;
+    }
+
     // ------- BUILDER METHODS - START
 
     @Override
@@ -129,20 +151,8 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     }
 
     @Override
-    public StoreEngineClientWrapper<StoreEngineClient> withClient(StoreEngineClient client) {
-       this.wrappedClient = client;
-       return this;
-    }
-
-    @Override
     public StoreEngineClientConfiguration getClientConfiguration() {
         return this.clientConfiguration;
-    }
-
-    @Override
-    public StoreEngineClientWrapper<StoreEngineClient> withClientConfiguration(StoreEngineClientConfiguration clientConfiguration) {
-        this.clientConfiguration = clientConfiguration;
-        return this;
     }
 
     @Override
@@ -151,20 +161,8 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     }
 
     @Override
-    public StoreEngineClientWrapper<StoreEngineClient> withModelContext(ModelContext modelContext) {
-        this.modelContext = modelContext;
-        return this;
-    }
-
-    @Override
     public QueryConverter getModelConverter() {
         return this.modelConverter;
-    }
-
-    @Override
-    public StoreEngineClientWrapper<StoreEngineClient> withModelConverter(QueryConverter modelConverter) {
-        this.modelConverter = modelConverter;
-        return this;
     }
 
     // // ------- BUILDER METHODS - END
@@ -177,7 +175,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         String json = writeRequestFromMap(insertRequestStorableMap);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_PUT, ElasticsearchResourcePaths.insertType(insertRequest));
         request.setJsonEntity(json);
-        StoreEngineClientResponse insertResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), insertRequest.getIndex(), "INSERT");
+        StoreEngineClientResponse insertResponse = restCallTimeoutHandler(request, insertRequest.getIndex(), "INSERT");
 
         if (isRequestSuccessful(insertResponse)) {
             JsonNode responseNode = readResponseAsJsonNode(insertResponse);
@@ -202,7 +200,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         String json = writeRequestFromMap(updateRequestMap);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_POST, ElasticsearchResourcePaths.upsert(updateRequest.getIndex(), updateRequest.getId()));
         request.setJsonEntity(json);
-        StoreEngineClientResponse updateResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), updateRequest.getIndex(), "UPSERT");
+        StoreEngineClientResponse updateResponse = restCallTimeoutHandler(request, updateRequest.getIndex(), "UPSERT");
 
         if (isRequestSuccessful(updateResponse)) {
             JsonNode responseNode = readResponseAsJsonNode(updateResponse);
@@ -234,7 +232,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         }
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_POST, ElasticsearchResourcePaths.getBulkPath());
         request.setJsonEntity(bulkOperation.toString());
-        StoreEngineClientResponse updateResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), "multi-index", "UPSERT BULK");
+        StoreEngineClientResponse updateResponse = restCallTimeoutHandler(request, "multi-index", "UPSERT BULK");
 
         if (isRequestSuccessful(updateResponse)) {
             JsonNode responseNode = readResponseAsJsonNode(updateResponse);
@@ -298,7 +296,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
 
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_GET, ElasticsearchResourcePaths.search(index));
         request.setJsonEntity(json);
-        StoreEngineClientResponse queryResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), index, "QUERY");
+        StoreEngineClientResponse queryResponse = restCallTimeoutHandler(request, index, "QUERY");
 
         if (isRequestSuccessful(queryResponse)) {
             JsonNode responseNode = readResponseAsJsonNode(queryResponse);
@@ -345,7 +343,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         String json = writeRequestFromJsonNode(queryJsonNode);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_GET, ElasticsearchResourcePaths.count(index));
         request.setJsonEntity(json);
-        StoreEngineClientResponse queryResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), index, "COUNT");
+        StoreEngineClientResponse queryResponse = restCallTimeoutHandler(request, index, "COUNT");
 
         long totalCount = 0;
         if (isRequestSuccessful(queryResponse)) {
@@ -366,7 +364,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     public void delete(String index, String id) throws ClientException {
         LOG.debug("Delete - id: '{}'", id);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_DELETE, ElasticsearchResourcePaths.id(index, id));
-        StoreEngineClientResponse deleteResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), index, ElasticsearchKeywords.ACTION_DELETE);
+        StoreEngineClientResponse deleteResponse = restCallTimeoutHandler(request, index, ElasticsearchKeywords.ACTION_DELETE);
 
         if (!isRequestSuccessful(deleteResponse) &&
                 !isRequestNotFound(deleteResponse)) {
@@ -383,7 +381,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         String json = writeRequestFromJsonNode(queryJsonNode);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_POST, ElasticsearchResourcePaths.deleteByQuery(index));
         request.setJsonEntity(json);
-        StoreEngineClientResponse deleteResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), index, "DELETE BY QUERY");
+        StoreEngineClientResponse deleteResponse = restCallTimeoutHandler(request, index, "DELETE BY QUERY");
 
         if (!isRequestSuccessful(deleteResponse) &&
                 isRequestCauseOfConcern(deleteResponse)) {
@@ -395,7 +393,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     public IndexResponse isIndexExists(IndexRequest indexRequest) throws ClientException {
         LOG.debug("Index exists - index name: '{}'", indexRequest.getIndex());
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_HEAD, ElasticsearchResourcePaths.index(indexRequest.getIndex()));
-        StoreEngineClientResponse isIndexExistsResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), indexRequest.getIndex(), "INDEX EXIST");
+        StoreEngineClientResponse isIndexExistsResponse = restCallTimeoutHandler(request, indexRequest.getIndex(), "INDEX EXIST");
 
         if (isRequestSuccessful(isIndexExistsResponse)) {
             return new IndexResponse(true);
@@ -411,7 +409,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         LOG.debug("Find indexes - index prefix: '{}'", indexRequest.getIndex());
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_GET, ElasticsearchResourcePaths.findIndex(indexRequest.getIndex()));
         request.addParameter("pretty", "true");
-        StoreEngineClientResponse findIndexResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), indexRequest.getIndex(), "INDEX EXIST");
+        StoreEngineClientResponse findIndexResponse = restCallTimeoutHandler(request, indexRequest.getIndex(), "INDEX EXIST");
 
         if (isRequestSuccessful(findIndexResponse)) {
             try {
@@ -433,7 +431,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         String json = writeRequestFromJsonNode(indexSettings);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_PUT, ElasticsearchResourcePaths.index(indexName));
         request.setJsonEntity(json);
-        StoreEngineClientResponse createIndexResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), indexName, "CREATE INDEX");
+        StoreEngineClientResponse createIndexResponse = restCallTimeoutHandler(request, indexName, "CREATE INDEX");
 
         if (!isRequestSuccessful(createIndexResponse)) {
             throw buildExceptionFromUnsuccessfulResponse("Create index", createIndexResponse);
@@ -444,7 +442,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     public boolean isMappingExists(String index) throws ClientException {
         LOG.debug("Mapping exists - mapping name: '{}'", index);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_GET, ElasticsearchResourcePaths.mapping(index));
-        StoreEngineClientResponse isMappingExistsResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), index, "MAPPING EXIST");
+        StoreEngineClientResponse isMappingExistsResponse = restCallTimeoutHandler(request, index, "MAPPING EXIST");
 
         if (isRequestSuccessful(isMappingExistsResponse)) {
             return true;
@@ -462,7 +460,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         String json = writeRequestFromJsonNode(mapping);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_PUT, ElasticsearchResourcePaths.mapping(index));
         request.setJsonEntity(json);
-        StoreEngineClientResponse createMappingResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), index, "PUT MAPPING");
+        StoreEngineClientResponse createMappingResponse = restCallTimeoutHandler(request, index, "PUT MAPPING");
 
         if (!isRequestSuccessful(createMappingResponse)) {
             throw buildExceptionFromUnsuccessfulResponse("Create mapping", createMappingResponse);
@@ -473,7 +471,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     public void refreshAllIndexes() throws ClientException {
         LOG.debug("Refresh all indexes");
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_POST, ElasticsearchResourcePaths.refreshAllIndexes());
-        StoreEngineClientResponse refreshIndexResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), ElasticsearchKeywords.INDEX_ALL, "REFRESH INDEX");
+        StoreEngineClientResponse refreshIndexResponse = restCallTimeoutHandler(request, ElasticsearchKeywords.INDEX_ALL, "REFRESH INDEX");
 
         if (!isRequestSuccessful(refreshIndexResponse)) {
             throw buildExceptionFromUnsuccessfulResponse("Refresh all indexes", refreshIndexResponse);
@@ -483,7 +481,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     public void refreshIndex(String index) throws ClientException {
         LOG.debug("Refresh index: {}", index);
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_POST, ElasticsearchResourcePaths.refreshIndex(index));
-        StoreEngineClientResponse refreshIndexResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), index, "REFRESH INDEX");
+        StoreEngineClientResponse refreshIndexResponse = restCallTimeoutHandler(request, index, "REFRESH INDEX");
 
         if (!isRequestSuccessful(refreshIndexResponse)) {
             throw buildExceptionFromUnsuccessfulResponse("Refresh indexes", refreshIndexResponse);
@@ -494,7 +492,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
     public void deleteAllIndexes() throws ClientException {
         LOG.debug("Delete all indexes");
         StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_DELETE, ElasticsearchResourcePaths.index("_all"));
-        StoreEngineClientResponse deleteIndexResponse = restCallTimeoutHandler(() -> getClient().performRequest(request), ElasticsearchKeywords.INDEX_ALL, "DELETE INDEX");
+        StoreEngineClientResponse deleteIndexResponse = restCallTimeoutHandler(request, ElasticsearchKeywords.INDEX_ALL, "DELETE INDEX");
 
         if (!isRequestSuccessful(deleteIndexResponse)) {
             throw buildExceptionFromUnsuccessfulResponse("Delete all indexes", deleteIndexResponse);
@@ -507,11 +505,7 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         for (String index : indexes) {
             LOG.debug("Delete index: {}", index);
             StoreEngineClientRequest request = getClient().newRequest(ElasticsearchKeywords.ACTION_DELETE, ElasticsearchResourcePaths.index(index));
-            StoreEngineClientResponse deleteIndexResponse = restCallTimeoutHandler(() -> {
-                LOG.debug("Deleting index: {}", index);
-                return getClient().performRequest(request);
-            }, index, "DELETE INDEX");
-
+            StoreEngineClientResponse deleteIndexResponse = restCallTimeoutHandler(request, index, "DELETE INDEX");
             // for that call the deleteIndexResponse=null case could be considered as good response since if an index doesn't exist (404) the delete could be considered successful.
             // the deleteIndexResponse is null also if the error is due to a bad index request (400) but this error, except if there is an application bug, shouldn't never happen.
             if (isRequestNotFound(deleteIndexResponse)) {
@@ -524,13 +518,20 @@ public class RestStoreEngineClientWrapper implements StoreEngineClientWrapper<St
         }
     }
 
-    private StoreEngineClientResponse restCallTimeoutHandler(Callable<StoreEngineClientResponse> restAction, String index, String operationName) throws ClientException {
+    private StoreEngineClientResponse restCallTimeoutHandler(StoreEngineClientRequest request, String index, String operationName) throws ClientException {
         int retryCount = 0;
         try {
             do {
                 try {
-                    return restAction.call();
+                    return getClient().performRequest(request);
                 } catch (RuntimeException e) {
+                    if (isDead()) {
+                        //force reload from the provider
+                        LOG.info("Replacing RestStoreEngineClientWrapper {}", wrapperId);
+                        if (!clientWrapperReloadEventQueue.offer(wrapperId)) {
+                            LOG.warn("Cannot enqueue replacing operation. Queue is full! ({})", wrapperId);
+                        }
+                    }
                     if (e.getCause() instanceof TimeoutException) {
                         metricsEsClient.getTimeoutRetry().inc();
                         if (retryCount < getClientConfiguration().getRequestConfiguration().getRequestRetryAttemptMax() - 1) {
