@@ -64,30 +64,12 @@ public interface StoreEngineClientWrapper<C extends Closeable> {
     C getClient();
 
     /**
-     * Sets the org.elasticsearch.Client to use with {@link StoreEngineClientWrapper}.
-     *
-     * @param wrappedClient The org.elasticsearch.Client
-     * @return Itself, to chain invocations.
-     * @since 1.3.0
-     */
-    StoreEngineClientWrapper<C> withClient(C wrappedClient);
-
-    /**
      * Gets the {@link StoreEngineClientConfiguration}.
      *
      * @return The {@link StoreEngineClientConfiguration}.
      * @since 1.3.0
      */
     StoreEngineClientConfiguration getClientConfiguration();
-
-    /**
-     * Sets the {@link StoreEngineClientConfiguration} to use with the {@link StoreEngineClientWrapper}.
-     *
-     * @param clientConfiguration The {@link StoreEngineClientConfiguration}.
-     * @return Itself, to chain invocations.
-     * @since 1.3.0
-     */
-    StoreEngineClientWrapper<C> withClientConfiguration(StoreEngineClientConfiguration clientConfiguration);
 
     /**
      * Gets the {@link ModelContext}
@@ -98,30 +80,12 @@ public interface StoreEngineClientWrapper<C extends Closeable> {
     ModelContext getModelContext();
 
     /**
-     * Sets the {@link ModelContext}.
-     *
-     * @param modelContext The {@link ModelContext}.
-     * @return Itself, to chain invocations.
-     * @since 1.3.0
-     */
-    StoreEngineClientWrapper<C> withModelContext(ModelContext modelContext);
-
-    /**
      * Gets the {@link QueryConverter}
      *
      * @return The {@link QueryConverter}
      * @since 1.3.0
      */
     QueryConverter getModelConverter();
-
-    /**
-     * Sets the {@link QueryConverter}.
-     *
-     * @param modelConverter The {@link QueryConverter}.
-     * @return Itself, to chain invocations.
-     * @since 1.3.0
-     */
-    StoreEngineClientWrapper<C> withModelConverter(QueryConverter modelConverter);
 
     /**
      * Inserts a document.
