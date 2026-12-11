@@ -69,6 +69,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -197,7 +198,7 @@ public class RestStoreEngineClientProvider implements StoreEngineClientProvider<
 
             // Init Kapua Elasticsearch Client
             try {
-                int poolSize = storeEngineClientConf.getPoolSize();
+                poolSize = storeEngineClientConf.getPoolSize();
                 if (poolSize >= 1) {
                     LOG.info("ES Rest Client - Configured pool of size {}", poolSize);
                 } else {
@@ -272,6 +273,7 @@ public class RestStoreEngineClientProvider implements StoreEngineClientProvider<
      */
     private void closeClientPool() throws IOException {
         initialized = false;
+        poolSize = 0;
         if (restStoreEngineClientWrappers == null) {
             closed = true;
             return;
@@ -309,14 +311,14 @@ public class RestStoreEngineClientProvider implements StoreEngineClientProvider<
 
     private void restartWrapper(String wrapperId) throws ClientInitializationException {
         synchronized (RestStoreEngineClientProvider.class) {
+            if (!running || restStoreEngineClientWrappers == null || poolSize==0) {
+                return;
+            }
             OptionalInt position = IntStream.range(0, poolSize)
                     .filter(i -> wrapperId.equals(restStoreEngineClientWrappers.get(i).getId()))
                     .findFirst();
             if (position.isPresent()) {
                 RestStoreEngineClientWrapper oldInstance = restStoreEngineClientWrappers.get(position.getAsInt());
-                if (!running || restStoreEngineClientWrappers == null) {
-                    return;
-                }
                 //creates a new one
                 String newId = UUID.randomUUID().toString();
                 RestStoreEngineClientWrapper newInstance = createClientWrapper(newId);
@@ -458,12 +460,12 @@ public class RestStoreEngineClientProvider implements StoreEngineClientProvider<
     @Override
     public RestStoreEngineClientWrapper getStoreEngineClient() throws ClientUnavailableException, ClientProviderInitException {
         this.init();
-        // To evenly distribute requests among clients, calculate the index to return in a round robin style.
-        int clientIndex = Math.abs(nextClientIndex.getAndAdd(1) % restStoreEngineClientWrappers.size());
-        LOG.debug("Elasticsearch client provider pool get ES client: assign index {} in a pool of {}", clientIndex, restStoreEngineClientWrappers.size());
-        RestStoreEngineClientWrapper clientWrapper = restStoreEngineClientWrappers.get(clientIndex);
-        return clientWrapper;
+        //the changes done are no more assuring an exactly round robin distribution but a kind of distribution is assured anyway.
+        int index = (poolSize == 1) ? 0 : ThreadLocalRandom.current().nextInt(poolSize);
+        LOG.debug("Elasticsearch client provider pool get ES client: assign index {} in a pool of {}", index, poolSize);
+        return restStoreEngineClientWrappers.get(index);
     }
+
     // Private methods
 
     /**
