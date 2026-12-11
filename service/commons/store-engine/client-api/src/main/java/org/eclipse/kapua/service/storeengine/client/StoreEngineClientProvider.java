@@ -12,7 +12,6 @@
  *******************************************************************************/
 package org.eclipse.kapua.service.storeengine.client;
 
-import org.eclipse.kapua.service.storeengine.client.configuration.StoreEngineClientConfiguration;
 import org.eclipse.kapua.service.storeengine.client.exception.ClientClosingException;
 import org.eclipse.kapua.service.storeengine.client.exception.ClientProviderInitException;
 import org.eclipse.kapua.service.storeengine.client.exception.ClientUnavailableException;
@@ -44,34 +43,6 @@ public interface StoreEngineClientProvider<C extends StoreEngineClientWrapper> {
      * @since 1.0.0
      */
     void close() throws ClientClosingException;
-
-    /**
-     * Sets the {@link StoreEngineClientConfiguration} to use to instantiate and manage the {@link StoreEngineClientWrapper}.
-     *
-     * @param storeEngineClientConfiguration The {@link StoreEngineClientConfiguration}.
-     * @return Itself, to chain invocations.
-     * @since 1.3.0
-     */
-    StoreEngineClientProvider<C> withClientConfiguration(StoreEngineClientConfiguration storeEngineClientConfiguration);
-
-    /**
-     * Sets the {@link ModelContext} to use in the {@link StoreEngineClientWrapper}.
-     *
-     * @param modelContext The {@link StoreEngineClientConfiguration}.
-     * @return Itself, to chain invocations.
-     * @since 1.3.0
-     */
-    StoreEngineClientProvider<C> withModelContext(ModelContext modelContext);
-
-    /**
-     * Sets the {@link QueryConverter} to use in the {@link StoreEngineClientWrapper}/
-     *
-     * @param queryConverter The {@link QueryConverter}.
-     * @return Itself, to chain invocations.
-     * @since 1.3.0
-     */
-    StoreEngineClientProvider<C> withModelConverter(QueryConverter queryConverter);
-
 
     /**
      * Gets an initialized {@link StoreEngineClientWrapper} instance.
