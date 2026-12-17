@@ -158,31 +158,17 @@ public class ServerPlugin implements ActiveMQServerPlugin {
      */
     @Override
     public void afterCreateConnection(RemotingConnection connection) throws ActiveMQException {
-        connection.addCloseListener(() -> {
-            try {
-                cleanUpConnectionData(connection, Failure.CLOSED);
-            } catch (Exception e) {
-                //shouldn't happen so log it and throw runtime?
-                logger.error("Cleaning up connection data error!", e);
-                throw KapuaRuntimeException.internalError(e);
-            }
-        });
+        connection.addCloseListener(() -> cleanUpConnectionDataSilent(connection, Failure.CLOSED));
         connection.addFailureListener(new FailureListener() {
 
             @Override
             public void connectionFailed(ActiveMQException exception, boolean failedOver, String scaleDownTargetNodeID) {
-                serverContext.cleanUpConnectionData(
-                        logger, loginMetric,
-                        pluginUtility.getConnectionId(connection), pluginUtility.isInternal(connection),
-                        Failure.FAILED, exception);
+                connectionFailed(exception, failedOver);
             }
 
             @Override
             public void connectionFailed(ActiveMQException exception, boolean failedOver) {
-                serverContext.cleanUpConnectionData(
-                        logger, loginMetric,
-                        pluginUtility.getConnectionId(connection), pluginUtility.isInternal(connection),
-                        Failure.FAILED, exception);
+                cleanUpConnectionDataSilent(connection, Failure.FAILED);
             }
         });
         ActiveMQServerPlugin.super.afterCreateConnection(connection);
@@ -194,13 +180,7 @@ public class ServerPlugin implements ActiveMQServerPlugin {
     @Override
     public void afterDestroyConnection(RemotingConnection connection) throws ActiveMQException {
         ActiveMQServerPlugin.super.afterDestroyConnection(connection);
-        try {
-            cleanUpConnectionData(connection, Failure.DESTROY);
-        } catch (Exception e) {
-            //shouldn't happen so log it and throw runtime?
-            logger.error("Cleaning up connection data error!", e);
-            throw KapuaRuntimeException.internalError(e);
-        }
+        cleanUpConnectionDataSilent(connection, Failure.DESTROY);
     }
 
     /**
@@ -411,6 +391,16 @@ public class ServerPlugin implements ActiveMQServerPlugin {
     public void criticalFailure(CriticalComponent components) throws ActiveMQException {
         logger.error("Critical failure on component {}", components.toString());
         ActiveMQServerPlugin.super.criticalFailure(components);
+    }
+
+    private void cleanUpConnectionDataSilent(RemotingConnection connection, Failure reason) {
+        try {
+            cleanUpConnectionData(connection, reason);
+        } catch (Exception e) {
+            //shouldn't happen so log it and throw runtime?
+            logger.error("Cleaning up connection data error!", e);
+            throw KapuaRuntimeException.internalError(e);
+        }
     }
 
     private void cleanUpConnectionData(RemotingConnection connection, Failure reason) throws Exception {
