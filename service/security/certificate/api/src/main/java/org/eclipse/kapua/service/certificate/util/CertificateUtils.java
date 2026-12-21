@@ -74,7 +74,7 @@ public class CertificateUtils {
             keyFactory = KeyFactory.getInstance("RSA");
             return keyFactory.generatePrivate(pkcs8EncodedKeySpec);
         } catch (NoSuchAlgorithmException | InvalidKeySpecException | IOException | InvalidKeyException e) {
-            throw new KapuaCertificateException(KapuaCertificateErrorCodes.PRIVATE_KEY_ERROR, e);
+            throw new KapuaCertificateException(KapuaCertificateErrorCodes.PRIVATE_KEY_ERROR, e.getMessage(), e);
         }
     }
 
@@ -84,7 +84,7 @@ public class CertificateUtils {
             java.security.cert.CertificateFactory cf = java.security.cert.CertificateFactory.getInstance("X.509");
             return (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(decoded));
         } catch (CertificateException e) {
-            throw new KapuaCertificateException(KapuaCertificateErrorCodes.CERTIFICATE_ERROR, e);
+            throw new KapuaCertificateException(KapuaCertificateErrorCodes.CERTIFICATE_ERROR, e.getMessage(), e);
         }
     }
 
