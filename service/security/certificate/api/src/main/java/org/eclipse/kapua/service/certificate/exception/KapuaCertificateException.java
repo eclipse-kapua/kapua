@@ -17,6 +17,8 @@ import org.eclipse.kapua.KapuaException;
 
 public class KapuaCertificateException extends KapuaException {
 
+    private static final String ERROR_MESSAGE_RESOURCE_BUNDLE = "certificate-error-messages";
+
     public KapuaCertificateException(KapuaErrorCode code) {
         super(code);
     }
@@ -27,5 +29,10 @@ public class KapuaCertificateException extends KapuaException {
 
     public KapuaCertificateException(KapuaErrorCode code, Throwable cause, Object... arguments) {
         super(code, cause, arguments);
+    }
+
+    @Override
+    public String getKapuaErrorMessagesBundle() {
+        return ERROR_MESSAGE_RESOURCE_BUNDLE;
     }
 }

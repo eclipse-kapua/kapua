@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2017, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -30,11 +30,6 @@ public interface CertificateService extends KapuaEntityService<Certificate, Cert
         KapuaUpdatableEntityService<Certificate>,
         KapuaConfigurableService {
 
-    @Override
-    CertificateListResult query(KapuaQuery query) throws KapuaException;
-
-    Certificate generate(CertificateGenerator generator) throws KapuaException;
-
     /**
      * @param scopeId
      * @param usage
@@ -44,4 +39,22 @@ public interface CertificateService extends KapuaEntityService<Certificate, Cert
      */
     @Deprecated
     List<Certificate> findAncestorsCertificates(KapuaId scopeId, CertificateUsage usage) throws KapuaException;
+
+    @Override
+    CertificateListResult query(KapuaQuery query) throws KapuaException;
+
+    Certificate generate(CertificateGenerator generator) throws KapuaException;
+
+    /**
+     * Signs the given content with the given {@link Certificate#getPrivateKey()}
+     *
+     * @param scopeId  The {@link Certificate#getScopeId()}
+     * @param certificateId The {@link Certificate#getId()}
+     * @param intendedCertificateUsage The intended {@link Certificate#getCertificateUsages()} for the signed content
+     * @param contentToSign The content to sign
+     * @return The signature for the given content
+     * @throws KapuaException
+     * @since 2.1.0
+     */
+    byte[] sign(KapuaId scopeId, KapuaId certificateId, CertificateUsage intendedCertificateUsage, byte[] contentToSign) throws KapuaException;
 }

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2018, 2022 Eurotech and/or its affiliates and others
+ * Copyright (c) 2018, 2026 Eurotech and/or its affiliates and others
  *
  * This program and the accompanying materials are made
  * available under the terms of the Eclipse Public License 2.0
@@ -51,6 +51,11 @@ public class CertificateInfoServiceImpl implements CertificateInfoService {
     }
 
     @Override
+    public List<CertificateInfo> findAncestorsCertificates(KapuaId scopeId, CertificateUsage usage) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
     public CertificateInfoListResult query(KapuaQuery query) throws KapuaException {
         ArgumentValidator.notNull(query, "query");
 
@@ -74,11 +79,6 @@ public class CertificateInfoServiceImpl implements CertificateInfoService {
 
     @Override
     public void delete(KapuaId scopeId, KapuaId entityId) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public List<CertificateInfo> findAncestorsCertificates(KapuaId scopeId, CertificateUsage usage) {
         throw new UnsupportedOperationException();
     }
 }

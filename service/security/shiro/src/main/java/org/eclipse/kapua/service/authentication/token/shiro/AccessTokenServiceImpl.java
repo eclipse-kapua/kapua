@@ -45,10 +45,7 @@ import org.eclipse.kapua.service.certificate.CertificateFactory;
 import org.eclipse.kapua.service.certificate.CertificateQuery;
 import org.eclipse.kapua.service.certificate.CertificateService;
 import org.eclipse.kapua.service.certificate.CertificateStatus;
-import org.eclipse.kapua.service.certificate.util.CertificateUtils;
 import org.eclipse.kapua.storage.TxManager;
-import org.jose4j.jws.AlgorithmIdentifiers;
-import org.jose4j.jws.JsonWebSignature;
 import org.jose4j.jwt.JwtClaims;
 import org.jose4j.jwt.MalformedClaimException;
 import org.jose4j.jwt.NumericDate;
@@ -56,11 +53,11 @@ import org.jose4j.jwt.consumer.InvalidJwtException;
 import org.jose4j.jwt.consumer.JwtConsumer;
 import org.jose4j.jwt.consumer.JwtConsumerBuilder;
 import org.jose4j.jwt.consumer.JwtContext;
-import org.jose4j.lang.JoseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.inject.Singleton;
+import java.util.Base64;
 import java.util.Date;
 import java.util.Optional;
 import java.util.UUID;
@@ -406,13 +403,21 @@ public class AccessTokenServiceImpl implements AccessTokenService {
                 throw new KapuaAuthenticationException(KapuaAuthenticationErrorCodes.JWT_CERTIFICATE_NOT_FOUND);
             }
 
-            JsonWebSignature jws = new JsonWebSignature();
-            jws.setAlgorithmHeaderValue(AlgorithmIdentifiers.RSA_USING_SHA256);
-            jws.setPayload(claims.toJson());
-            jws.setKey(CertificateUtils.stringToPrivateKey(certificate.getPrivateKey(), certificate.getPassword()));
+            String encodedHeader = encodeBase64("{\"alg\":\"RS256\"}".getBytes());
+            String encodedPayload = encodeBase64(claims.toJson().getBytes());
 
-            return jws.getCompactSerialization();
-        } catch (JoseException | KapuaException e) {
+            byte[] jwtClaimsSigned = KapuaSecurityUtils.doPrivileged(() ->
+                certificateService.sign(
+                    certificate.getScopeId(),
+                    certificate.getId(),
+                    certificateFactory.newCertificateUsage("JWT"),
+                    (encodedHeader + "." + encodedPayload).getBytes()
+            ));
+
+            return encodedHeader + "." +
+                    encodedPayload + "." +
+                    encodeBase64(jwtClaimsSigned);
+        } catch (Exception e) {
             throw KapuaRuntimeException.internalError(e);
         }
     }
@@ -452,5 +457,9 @@ public class AccessTokenServiceImpl implements AccessTokenService {
         for (AccessToken at : accessTokensToDelete.getItems()) {
             delete(at.getScopeId(), at.getId());
         }
+    }
+
+    private String encodeBase64(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }
