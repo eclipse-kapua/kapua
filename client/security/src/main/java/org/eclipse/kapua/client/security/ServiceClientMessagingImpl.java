@@ -86,7 +86,7 @@ public class ServiceClientMessagingImpl implements ServiceClient {
     }
 
     private void logRequest(Request request) {
-        logger.info("Request id: {} - action: {} - requester: {}",
+        logger.debug("Request id: {} - action: {} - requester: {}",
                 request.getRequestId(), request.getAction(), request.getRequester());
     }
 
