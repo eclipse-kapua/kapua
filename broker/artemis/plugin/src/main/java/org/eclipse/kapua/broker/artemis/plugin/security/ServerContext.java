@@ -30,6 +30,9 @@ import org.slf4j.Logger;
 
 import com.codahale.metrics.Timer.Context;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 import javax.inject.Inject;
 import javax.inject.Named;
 
@@ -43,6 +46,8 @@ public class ServerContext {
     protected ActiveMQServer server;
     protected AddressAccessTracker addressAccessTracker;
     protected BrokerEventHandler brokerEventHandler;
+    protected volatile boolean asynchCleanupConnectionData;
+    protected final ExecutorService es;
 
     @Inject
     public ServerContext(
@@ -58,6 +63,8 @@ public class ServerContext {
         this.securityContext = securityContext;
         this.addressAccessTracker = accessTracker;
         this.brokerEventHandler = brokerEventHandler;
+        asynchCleanupConnectionData = false;
+        es = Executors.newCachedThreadPool();
     }
 
     public void init(ActiveMQServer server) throws KapuaException {
@@ -98,12 +105,34 @@ public class ServerContext {
         return brokerEventHandler;
     }
 
+    /**
+     * If true the cleanup connection data will run on a different thread (newCachedThreadPool) increasing the performances.
+     * Could be used, for example, in case of massive disconnection on broker shutdown.
+     * Do not use by default since connection handling issues could arise (a new connection could be in progress while the cleanup is not yet started)
+     * 
+     * @param asynchCleanupConnectionData
+     */
+    public void setAsynchCleanupConnectionData(boolean asynchCleanupConnectionData) {
+        this.asynchCleanupConnectionData = asynchCleanupConnectionData;
+    }
+
     public void closeConnection(Logger logger, LoginMetric loginMetric, RemotingConnection remotingConnection, String connectionId) {
         remotingConnection.disconnect(false);
         remotingConnection.destroy();
     }
 
     public void cleanUpConnectionData(Logger logger, LoginMetric loginMetric,
+            String connectionId, boolean isInternal,
+            Failure reason, Exception exception) {
+        if (asynchCleanupConnectionData) {
+            es.submit(() -> cleanUpConnectionDataInternal(logger, loginMetric, connectionId, isInternal, reason, exception));
+        }
+        else {
+            cleanUpConnectionDataInternal(logger, loginMetric, connectionId, isInternal, reason, exception);
+        }
+    }
+
+    private void cleanUpConnectionDataInternal(Logger logger, LoginMetric loginMetric,
             String connectionId, boolean isInternal,
             Failure reason, Exception exception) {
         Context timeTotal = loginMetric.getRemoveConnection().time();
